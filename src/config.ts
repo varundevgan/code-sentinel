@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { testFramework } from "./testgen/save";
 import { asBoolean, asNonEmptyString, clampNumber } from "./util";
 
 export interface SentinelConfig {
@@ -10,6 +11,8 @@ export interface SentinelConfig {
   strict: boolean;
   timeoutMs: number;
   maxCases: number;
+  saveTests: boolean;
+  testFramework: "node" | "jest" | "vitest";
   aiBaseUrl: string;
   aiModel: string;
 }
@@ -25,6 +28,8 @@ export function readConfig(): SentinelConfig {
     strict: asBoolean(config.get("analysis.strict"), false),
     timeoutMs: clampNumber(config.get("testing.timeoutMs"), 2000, 200, 30_000),
     maxCases: clampNumber(config.get("testing.maxCases"), 6, 1, 20),
+    saveTests: asBoolean(config.get("testing.saveToFile"), true),
+    testFramework: testFramework(config.get("testing.framework")),
     aiBaseUrl: asNonEmptyString(config.get("ai.baseUrl"), "https://api.openai.com/v1"),
     aiModel: asNonEmptyString(config.get("ai.model"), "gpt-4o-mini"),
   };

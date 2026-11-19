@@ -106,6 +106,26 @@ Each case runs in a fresh `vm` context inside a child process. The parent kills 
 
 Results show up in three places: the CodeLens title, an inline mark after the function name, and the **Code Sentinel** output channel. The status bar keeps the pass count for that file until you edit it.
 
+### Save as test file
+
+After a run with at least one passing case, a **Save as test file** CodeLens appears next to **Run quick tests**. The command palette has the same command. It writes the passing cases to `<name>.test.js` beside a JavaScript file, or `<name>.test.ts` beside a TypeScript file. Failing cases are left out. Saving again replaces that function's block and keeps blocks for other functions.
+
+`codeSentinel.testing.framework` chooses the style. The default is `node`:
+
+```js
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { clamp } = require("./demo.js");
+
+// code-sentinel:begin clamp
+test("inside the range", () => {
+  assert.equal(clamp(5, 0, 10), 5);
+});
+// code-sentinel:end clamp
+```
+
+`jest` uses global `expect`. `vitest` imports `expect` and `test` from `vitest`. Objects and arrays use deep equality. Turn the lens off with `codeSentinel.testing.saveToFile`. The source file has to be saved on disk first.
+
 ## Configuration
 
 | Setting | Default | What it does |
@@ -117,6 +137,8 @@ Results show up in three places: the CodeLens title, an inline mark after the fu
 | `codeSentinel.testing.enabled` | `true` | CodeLens and test commands. |
 | `codeSentinel.testing.timeoutMs` | `2000` | Per-case time limit. |
 | `codeSentinel.testing.maxCases` | `6` | Generated cases. `@example` cases are extra. |
+| `codeSentinel.testing.saveToFile` | `true` | **Save as test file** after a run with passing cases. |
+| `codeSentinel.testing.framework` | `node` | `node` (node:test/assert), `jest`, or `vitest`. |
 | `codeSentinel.statusBar.enabled` | `true` | Status bar summary. |
 | `codeSentinel.ai.baseUrl` | `https://api.openai.com/v1` | OpenAI-compatible origin. |
 | `codeSentinel.ai.model` | `gpt-4o-mini` | Model name. |
@@ -150,10 +172,12 @@ examples        files to open with F5
 - The test runner cannot see imported bindings. A function that calls `fs` or `react` will fail in the sandbox even when it is correct in the app.
 - Class instance fields (`count = 0`) are not initialised; method-syntax methods are called with a blank instance.
 - `@example` expected values are literals only.
+- Saved tests import the function by name. A function that is not exported, or that needs constructor arguments, will not run unchanged in the generated file. Only passing cases are written.
 - The child process is isolated from your files, but `vm` is not a security boundary.
 
 ## Roadmap
 
+- Passing quick tests can be saved as a `node:test`, Jest, or Vitest file. Running that file in the project's own test script is still up to the project.
 - Python support, then other languages, using the same diagnostics / hover / quick-test shape.
 - Project-aware TypeScript: respect `tsconfig.json` and the packages already installed in the workspace.
 - Publish to the Marketplace under a real publisher id, with the screenshots above.

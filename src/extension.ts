@@ -61,6 +61,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand("codeSentinel.generateAndRunTests", () => tests.runAtCursor()),
     vscode.commands.registerCommand("codeSentinel.runTestsAt", (uri: string, start: number) => tests.runAt(uri, start)),
+    vscode.commands.registerCommand("codeSentinel.saveTests", (uri?: string, start?: number) => tests.saveTests(uri, start)),
     vscode.commands.registerCommand("codeSentinel.analyzeFile", () => {
       const editor = vscode.window.activeTextEditor;
       if (editor) analysis.run(editor.document);
