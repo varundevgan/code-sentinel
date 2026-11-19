@@ -3,6 +3,9 @@ import { AI_SECRET_KEY, readConfig } from "../config";
 import { isSupportedDocument, virtualFileName } from "../documents";
 import { formatRunReport, summaryLabel } from "../runner/format";
 import { executeCases } from "../runner/run";
+import { buildPythonPlan } from "../python/plan";
+import { executePython } from "../python/runner";
+import { collectPythonFunctions, type PyFunction } from "../python/scan";
 import { prepareFile } from "../testgen/extract";
 import { pickExpression } from "../testgen/invoke";
 import { buildTestPlan } from "../testgen/plan";
@@ -43,7 +46,7 @@ export class TestRunner implements vscode.Disposable {
   async runAtCursor(): Promise<void> {
     const editor = vscode.window.activeTextEditor;
     if (!editor || !isSupportedDocument(editor.document)) {
-      void vscode.window.showInformationMessage("Open a JavaScript or TypeScript file first.");
+      void vscode.window.showInformationMessage("Open a JavaScript, TypeScript, or Python file first.");
       return;
     }
     await this.run(editor.document, undefined, editor.document.offsetAt(editor.selection.active));
@@ -68,6 +71,10 @@ export class TestRunner implements vscode.Disposable {
   }
 
   private async run(document: vscode.TextDocument, start: number | undefined, offset: number): Promise<void> {
+    if (document.languageId === "python") {
+      await this.runPython(document, start, offset);
+      return;
+    }
     if (!readConfig().testingEnabled) {
       void vscode.window.showInformationMessage("Code Sentinel testing is turned off in settings.");
       return;
@@ -124,6 +131,52 @@ export class TestRunner implements vscode.Disposable {
     }
   }
 
+  private async runPython(document: vscode.TextDocument, start: number | undefined, offset: number): Promise<void> {
+    const config = readConfig();
+    if (!config.testingEnabled || !config.pythonTesting) {
+      void vscode.window.showInformationMessage("Code Sentinel Python tests are turned off in settings.");
+      return;
+    }
+    if (this.running) {
+      void vscode.window.showInformationMessage("Code Sentinel is already running tests.");
+      return;
+    }
+    const found = collectPythonFunctions(document.getText()).filter((fn) => fn.indent === 0);
+    const fn = (start !== undefined ? found.find((item) => item.start === start) : undefined) ?? found.find((item) => offset >= item.start && offset < item.end);
+    if (!fn) {
+      void vscode.window.showInformationMessage("Put the cursor inside a top-level Python function, or click Run quick tests above one.");
+      return;
+    }
+    this.running = true;
+    this.health.setBusy(fn.name);
+    this.output.show(true);
+    try {
+      const apiKey = await this.context.secrets.get(AI_SECRET_KEY);
+      const plan = await buildPythonPlan({
+        fn,
+        maxCases: config.maxCases,
+        ai: apiKey ? { apiKey, baseUrl: config.aiBaseUrl, model: config.aiModel } : null,
+      });
+      const report = await executePython({
+        code: document.getText(),
+        functionName: fn.name,
+        cases: plan.cases,
+        perCaseTimeoutMs: config.timeoutMs,
+        fileName: document.fileName,
+        line: fn.line,
+        notes: plan.notes,
+        command: config.pythonCommand,
+      });
+      this.publish(document, pythonAsTarget(fn), report);
+    } catch (error) {
+      this.output.appendLine(`Code Sentinel could not run ${fn.name}: ${errorMessage(error)}`);
+      void vscode.window.showErrorMessage(`Code Sentinel could not run ${fn.name}: ${errorMessage(error)}`);
+    } finally {
+      this.running = false;
+      this.health.setBusy(undefined);
+    }
+  }
+
   private publish(document: vscode.TextDocument, target: FunctionTarget, report: RunReport): void {
     const uri = document.uri.toString();
     const summary = summaryLabel(report);
@@ -161,6 +214,25 @@ export class TestRunner implements vscode.Disposable {
       );
     }
   }
+}
+
+function pythonAsTarget(fn: PyFunction): FunctionTarget {
+  return {
+    name: fn.name,
+    start: fn.start,
+    end: fn.end,
+    fullStart: fn.start,
+    lensLine: fn.line,
+    nameStart: fn.nameStart,
+    nameLength: fn.name.length,
+    params: fn.params.map((name) => ({ name, optional: false, rest: false })),
+    isAsync: fn.async,
+    jsdoc: fn.docstring,
+    sourceText: fn.source,
+    examples: fn.examples,
+    exampleNotes: fn.exampleNotes,
+    invoke: { kind: "function", name: fn.name },
+  };
 }
 
 interface DecorationMark {

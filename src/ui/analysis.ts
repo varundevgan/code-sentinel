@@ -1,7 +1,8 @@
 import * as vscode from "vscode";
 import { analyze } from "../analyze/analyze";
 import { readConfig } from "../config";
-import { isSupportedDocument, virtualFileName } from "../documents";
+import { isPythonDocument, isSupportedDocument, virtualFileName } from "../documents";
+import { analyzePython } from "../python/analyze";
 import type { AnalysisDiagnostic, Severity } from "../types";
 import { errorMessage } from "../util";
 import type { HealthModel } from "./health";
@@ -44,7 +45,16 @@ export class AnalysisController implements vscode.Disposable {
     this.versions.set(key, generation);
     const source = document.getText();
     const fileName = virtualFileName(document);
-    const strict = readConfig().strict;
+    const config = readConfig();
+    if (isPythonDocument(document)) {
+      if (!config.pythonEnabled) {
+        this.clear(document);
+        return;
+      }
+      void this.finishPython(document, key, version, generation, source, config);
+      return;
+    }
+    const strict = config.strict;
 
     let diagnostics: AnalysisDiagnostic[] = [];
     let skipped: string | undefined;
@@ -64,6 +74,62 @@ export class AnalysisController implements vscode.Disposable {
       ];
     }
 
+    if (document.isClosed || document.version !== version || this.versions.get(key) !== generation) return;
+    if (skipped) {
+      this.collection.delete(document.uri);
+      this.health.setProblems(key, { errors: 0, warnings: 0, skipped });
+      return;
+    }
+    this.collection.set(document.uri, diagnostics.map((diagnostic) => toVsCode(document, diagnostic)));
+    this.health.setProblems(key, {
+      errors: diagnostics.filter((diagnostic) => diagnostic.severity === "error").length,
+      warnings: diagnostics.filter((diagnostic) => diagnostic.severity === "warning").length,
+      skipped: undefined,
+    });
+  }
+
+  private async finishPython(
+    document: vscode.TextDocument,
+    key: string,
+    version: number,
+    generation: number,
+    source: string,
+    config: ReturnType<typeof readConfig>,
+  ): Promise<void> {
+    let diagnostics: AnalysisDiagnostic[] = [];
+    let skipped: string | undefined;
+    try {
+      const result = await analyzePython(source, {
+        command: config.pythonCommand,
+        complexity: config.pythonComplexity
+          ? { maxLines: config.pythonMaxLines, maxCyclomatic: config.pythonMaxCyclomatic, maxDepth: config.pythonMaxDepth }
+          : false,
+        security: config.pythonSecurity,
+      });
+      diagnostics = result.diagnostics;
+      skipped = result.skipped;
+    } catch (error) {
+      diagnostics = [
+        {
+          message: `Code Sentinel could not analyse this file: ${errorMessage(error)}`,
+          severity: "error",
+          code: "internal",
+          start: 0,
+          length: 1,
+        },
+      ];
+    }
+    this.publish(document, key, version, generation, diagnostics, skipped);
+  }
+
+  private publish(
+    document: vscode.TextDocument,
+    key: string,
+    version: number,
+    generation: number,
+    diagnostics: AnalysisDiagnostic[],
+    skipped: string | undefined,
+  ): void {
     if (document.isClosed || document.version !== version || this.versions.get(key) !== generation) return;
     if (skipped) {
       this.collection.delete(document.uri);

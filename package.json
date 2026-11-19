@@ -32,7 +32,8 @@
     "linter",
     "diagnostics",
     "testing",
-    "hover"
+    "hover",
+    "python"
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
@@ -40,6 +41,7 @@
     "onLanguage:typescript",
     "onLanguage:javascriptreact",
     "onLanguage:typescriptreact",
+    "onLanguage:python",
     "onCommand:codeSentinel.setApiKey",
     "onCommand:codeSentinel.clearApiKey",
     "onCommand:codeSentinel.generateAndRunTests",
@@ -153,6 +155,57 @@
           "type": "string",
           "default": "gpt-4o-mini",
           "description": "Model name sent to the OpenAI-compatible chat completions API."
+        },
+        "codeSentinel.python.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Analyse Python files for syntax, complexity, and security warnings."
+        },
+        "codeSentinel.python.hover": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show docstrings and docs.python.org links when you hover in a Python file."
+        },
+        "codeSentinel.python.testing": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run quick tests for top-level Python functions in a python3 process."
+        },
+        "codeSentinel.python.complexity": {
+          "type": "boolean",
+          "default": true,
+          "description": "Warn when a Python function is too long, too branched, or nested too deeply."
+        },
+        "codeSentinel.python.security": {
+          "type": "boolean",
+          "default": true,
+          "description": "Flag eval, exec, hard-coded secrets, and shell commands built with string concatenation."
+        },
+        "codeSentinel.python.maxLines": {
+          "type": "number",
+          "default": 40,
+          "minimum": 5,
+          "maximum": 500,
+          "description": "Warn when a Python function spans more lines than this."
+        },
+        "codeSentinel.python.maxCyclomatic": {
+          "type": "number",
+          "default": 10,
+          "minimum": 2,
+          "maximum": 100,
+          "description": "Warn when a Python function's branch score is higher than this."
+        },
+        "codeSentinel.python.maxDepth": {
+          "type": "number",
+          "default": 4,
+          "minimum": 1,
+          "maximum": 20,
+          "description": "Warn when Python blocks nest deeper than this."
+        },
+        "codeSentinel.python.command": {
+          "type": "string",
+          "default": "python3",
+          "description": "Python executable used for the syntax check and quick tests."
         }
       }
     }

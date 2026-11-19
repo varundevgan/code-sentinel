@@ -1,12 +1,12 @@
 # Code Sentinel
 
-Code Sentinel watches the JavaScript and TypeScript you are editing and tells you whether it is likely to work. It does not need an ESLint config or a `tsconfig.json`.
+Code Sentinel watches the JavaScript, TypeScript, and Python you are editing and tells you whether it is likely to work. It does not need an ESLint config or a `tsconfig.json`.
 
 It adds three things on top of the editor:
 
 - **Live diagnostics** for syntax errors, undefined names, unused locals, unreachable code, `==` where `===` was meant, and promises that are never awaited.
 - **Docs on hover** for your own JSDoc, common built-ins (with an MDN link), and imports (npm, or Node.js docs for built-in modules).
-- **Quick tests** for the function under the cursor. Cases come from `@example` tags, an optional OpenAI-compatible model, or a small heuristic. They run in a child process with a timeout.
+- **Quick tests** for the function under the cursor. JavaScript cases come from `@example` tags, an optional OpenAI-compatible model, or a small heuristic. Python cases come from doctest `>>>` lines, the same kind of model, or a heuristic, and run in `python3`.
 
 A status bar item summarizes the active file: error and warning counts, plus the last test result.
 
@@ -120,6 +120,15 @@ Results show up in three places: the CodeLens title, an inline mark after the fu
 | `codeSentinel.statusBar.enabled` | `true` | Status bar summary. |
 | `codeSentinel.ai.baseUrl` | `https://api.openai.com/v1` | OpenAI-compatible origin. |
 | `codeSentinel.ai.model` | `gpt-4o-mini` | Model name. |
+| `codeSentinel.python.enabled` | `true` | Python syntax, complexity, and security diagnostics. |
+| `codeSentinel.python.hover` | `true` | Docstrings and docs.python.org links. |
+| `codeSentinel.python.testing` | `true` | Quick tests for top-level Python functions. |
+| `codeSentinel.python.complexity` | `true` | Length, cyclomatic complexity, and nesting. |
+| `codeSentinel.python.security` | `true` | `eval`, secrets, and concatenated shell commands. |
+| `codeSentinel.python.maxLines` | `40` | Maximum Python function length. |
+| `codeSentinel.python.maxCyclomatic` | `10` | Maximum Python branch score. |
+| `codeSentinel.python.maxDepth` | `4` | Maximum Python nesting depth. |
+| `codeSentinel.python.command` | `python3` | Interpreter for syntax checks and quick tests. |
 
 ## Development
 
@@ -152,8 +161,24 @@ examples        files to open with F5
 - `@example` expected values are literals only.
 - The child process is isolated from your files, but `vm` is not a security boundary.
 
+## Python
+
+Open a `.py` file. Code Sentinel checks it when `codeSentinel.python.enabled` is on.
+
+Syntax comes from `python3 -I` parsing the file with `ast`. If that executable is missing, the Problems panel says Python was not found and names `codeSentinel.python.command`. Complexity and security checks still run, because they do not need the interpreter.
+
+Complexity uses the same idea as the JavaScript warnings: length, cyclomatic complexity (`if`, `elif`, `for`, `while`, `except`, `case`, `and`, `or`), and indentation depth. Thresholds are `codeSentinel.python.maxLines`, `maxCyclomatic`, and `maxDepth`. A nested function is scored on its own. The message says how to split the function.
+
+Security flags `eval` and `exec`, API-key shapes and high-entropy strings assigned to a key, secret, token, or password name, and `os.system` or `subprocess` with `shell=True` when the command is built with `+` or an f-string. `os.system("ls")` is left alone.
+
+Hover shows the signature and docstring of a function you defined, and a short description plus a [docs.python.org](https://docs.python.org/3/library/functions.html) link for common builtins such as `len` and `range`. Turn that off with `codeSentinel.python.hover`.
+
+**Run quick tests** above a top-level function runs doctest examples, then heuristic or AI cases, in a `python3` child process. Each case has the same timeout as JavaScript tests. A synchronous infinite loop is stopped with `SIGALRM`. If Python is not installed, the output says so instead of failing silently. Methods and nested functions are analysed, but quick tests call top-level functions only, because a nested `def` does not exist until the outer function runs. Loading the file runs its top-level statements. This process is not a sandbox: it can read the filesystem.
+
+`examples/demo.py` has a `clamp` function with doctests.
+
 ## Roadmap
 
-- Python support, then other languages, using the same diagnostics / hover / quick-test shape.
+- Python diagnostics, hover, and quick tests are included. Other languages can follow the same shape. The Python runner is a `python3` process with a timeout, not a filesystem sandbox.
 - Project-aware TypeScript: respect `tsconfig.json` and the packages already installed in the workspace.
 - Publish to the Marketplace under a real publisher id, with the screenshots above.
