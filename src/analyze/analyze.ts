@@ -3,6 +3,7 @@ import { MAX_SOURCE_CHARS } from "../limits";
 import type { AnalysisDiagnostic, AnalysisResult, Severity } from "../types";
 import { errorMessage } from "../util";
 import { collectRuleDiagnostics } from "./rules";
+import { collectSecurityDiagnostics } from "./security";
 import { withService, type ServiceOptions } from "./service";
 
 /** Module-resolution noise is expected: this pass sees one file and no node_modules. */
@@ -34,12 +35,15 @@ const DOWNGRADE_TO_WARNING = new Set<number>([
   7028, // unused label
 ]);
 
-export interface AnalyzeOptions extends ServiceOptions {}
+export interface AnalyzeOptions extends ServiceOptions {
+  /** `false` turns the security checks off. Omitted leaves them on. */
+  security?: boolean;
+}
 
 /**
  * Analyse one JavaScript or TypeScript file without a project tsconfig.
  * Syntax, unresolved names, unused locals, and unreachable code come from the
- * TypeScript compiler. Loose equality and floating promises are extra rules.
+ * TypeScript compiler. Loose equality, floating promises, and security checks are extra rules.
  */
 export function analyze(source: string, fileName: string, options: AnalyzeOptions = {}): AnalysisResult {
   if (fileName.endsWith(".d.ts")) {
@@ -64,6 +68,7 @@ export function analyze(source: string, fileName: string, options: AnalyzeOption
         .filter((diagnostic): diagnostic is AnalysisDiagnostic => diagnostic !== undefined);
 
       diagnostics.push(...collectRuleDiagnostics(sourceFile, checker));
+      if (options.security !== false) diagnostics.push(...collectSecurityDiagnostics(sourceFile));
       return { diagnostics: dedupe(diagnostics).slice(0, 80) };
     });
   } catch (error) {

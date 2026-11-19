@@ -115,6 +115,11 @@
           "default": false,
           "description": "Enable TypeScript strict checks (strict null checks and implicit any) for TypeScript files."
         },
+        "codeSentinel.security.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Flag eval, hard-coded secrets, unsafe HTML sinks, and child_process.exec commands built with string concatenation."
+        },
         "codeSentinel.hover.enabled": {
           "type": "boolean",
           "default": true,
