@@ -5,6 +5,14 @@
   "version": "0.1.0",
   "publisher": "codesentinel",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/varundevgan/code-sentinel.git"
+  },
+  "bugs": {
+    "url": "https://github.com/varundevgan/code-sentinel/issues"
+  },
+  "homepage": "https://github.com/varundevgan/code-sentinel#readme",
   "icon": "media/icon.png",
   "galleryBanner": {
     "color": "#0f172a",

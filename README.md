@@ -12,9 +12,11 @@ A status bar item summarizes the active file: error and warning counts, plus the
 
 ## Try it
 
-Install dependencies and build:
+Clone the repository, install dependencies, and build:
 
 ```bash
+git clone https://github.com/varundevgan/code-sentinel.git
+cd code-sentinel
 npm install
 npm run compile
 npm test
@@ -33,6 +35,8 @@ You should see:
 `examples/demo.ts` is the TypeScript version of the same idea.
 
 ### Install the packaged extension
+
+From a checkout of https://github.com/varundevgan/code-sentinel:
 
 ```bash
 npx @vscode/vsce package --no-dependencies --allow-missing-repository
