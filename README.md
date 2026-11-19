@@ -5,7 +5,7 @@ Code Sentinel watches the JavaScript and TypeScript you are editing and tells yo
 It adds three things on top of the editor:
 
 - **Live diagnostics** for syntax errors, undefined names, unused locals, unreachable code, `==` where `===` was meant, and promises that are never awaited.
-- **Docs on hover** for your own JSDoc, common built-ins (with an MDN link), and imports (npm, or Node.js docs for built-in modules).
+- **Docs on hover** for your own JSDoc, common built-ins (with an MDN link), and imports (npm, or Node.js docs for built-in modules). When an AI API key is saved, hovering a function also adds a plain-English summary.
 - **Quick tests** for the function under the cursor. Cases come from `@example` tags, an optional OpenAI-compatible model, or a small heuristic. They run in a child process with a timeout.
 
 A status bar item summarizes the active file: error and warning counts, plus the last test result.
@@ -29,7 +29,7 @@ You should see:
 - Yellow and red squiggles, and the same items in the Problems panel under the source **Code Sentinel**.
 - A shield in the status bar, for example `2 errors, 3 warnings`.
 - A **Run quick tests** CodeLens above `clamp`, `sum`, and `divide`.
-- A short explanation and an MDN link when you hover `map` or `toUpperCase`.
+- A short explanation and an MDN link when you hover `map` or `toUpperCase`. With an API key, hovering a function name also shows a one or two sentence summary of what it does.
 - Package links when you hover the imports in `examples/imports.js`.
 
 `examples/demo.ts` is the TypeScript version of the same idea.
@@ -102,6 +102,12 @@ Cases are chosen from the parameter names and from JSDoc or TypeScript types. `c
 
 If the request fails or the response is not usable JSON, Code Sentinel says so in the output channel and falls back to the heuristic cases.
 
+### Explain on hover
+
+Hovering a function name, or a call to one, can add a **What it does** summary from the same API. The summary is cached by a hash of the function body, so hovering the declaration and a call to that same function reuses one answer. A call whose body is not in the file, such as `Math.max`, is cached by the callee text instead.
+
+Without an API key, or when the request fails, the hover stays the current signature, JSDoc, and doc link. Turn the summary off with `codeSentinel.hover.explain` and leave the rest of hover on.
+
 Each case runs in a fresh `vm` context inside a child process. The parent kills the process when the time limit is hit, so `while (true) {}` cannot hang the editor. The context has the usual built-ins and a `require()` that throws. It is a guard against accidents, not a sandbox you should trust with hostile code.
 
 Results show up in three places: the CodeLens title, an inline mark after the function name, and the **Code Sentinel** output channel. The status bar keeps the pass count for that file until you edit it.
@@ -114,6 +120,7 @@ Results show up in three places: the CodeLens title, an inline mark after the fu
 | `codeSentinel.analysis.debounceMs` | `400` | Wait after a keystroke before analysing. |
 | `codeSentinel.analysis.strict` | `false` | `strictNullChecks` and `noImplicitAny` for TypeScript files. |
 | `codeSentinel.hover.enabled` | `true` | Hover cards. |
+| `codeSentinel.hover.explain` | `true` | Plain-English function summary when an API key is saved. Cached by function body. |
 | `codeSentinel.testing.enabled` | `true` | CodeLens and test commands. |
 | `codeSentinel.testing.timeoutMs` | `2000` | Per-case time limit. |
 | `codeSentinel.testing.maxCases` | `6` | Generated cases. `@example` cases are extra. |
@@ -150,10 +157,12 @@ examples        files to open with F5
 - The test runner cannot see imported bindings. A function that calls `fs` or `react` will fail in the sandbox even when it is correct in the app.
 - Class instance fields (`count = 0`) are not initialised; method-syntax methods are called with a blank instance.
 - `@example` expected values are literals only.
+- The hover summary is one or two sentences about the function under the name. It is not a proof, and a function whose body is outside the file is explained from the callee name only.
 - The child process is isolated from your files, but `vm` is not a security boundary.
 
 ## Roadmap
 
+- Hover can explain a function in plain English when an API key is saved, and falls back to JSDoc without one.
 - Python support, then other languages, using the same diagnostics / hover / quick-test shape.
 - Project-aware TypeScript: respect `tsconfig.json` and the packages already installed in the workspace.
 - Publish to the Marketplace under a real publisher id, with the screenshots above.
