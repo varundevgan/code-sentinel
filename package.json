@@ -1,0 +1,167 @@
+{
+  "name": "code-sentinel",
+  "displayName": "Code Sentinel",
+  "description": "Live JavaScript and TypeScript checks, docs on hover, and quick sandboxed tests for the function under your cursor.",
+  "version": "0.1.0",
+  "publisher": "codesentinel",
+  "license": "MIT",
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#0f172a",
+    "theme": "dark"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Linters",
+    "Testing",
+    "Programming Languages"
+  ],
+  "keywords": [
+    "javascript",
+    "typescript",
+    "linter",
+    "diagnostics",
+    "testing",
+    "hover"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onLanguage:javascript",
+    "onLanguage:typescript",
+    "onLanguage:javascriptreact",
+    "onLanguage:typescriptreact",
+    "onCommand:codeSentinel.setApiKey",
+    "onCommand:codeSentinel.clearApiKey",
+    "onCommand:codeSentinel.generateAndRunTests",
+    "onCommand:codeSentinel.analyzeFile"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "codeSentinel.generateAndRunTests",
+        "title": "Generate & run tests for this function",
+        "category": "Code Sentinel",
+        "icon": "$(beaker)"
+      },
+      {
+        "command": "codeSentinel.runTestsAt",
+        "title": "Run quick tests for a function",
+        "category": "Code Sentinel",
+        "icon": "$(beaker)"
+      },
+      {
+        "command": "codeSentinel.analyzeFile",
+        "title": "Analyze the current file",
+        "category": "Code Sentinel"
+      },
+      {
+        "command": "codeSentinel.showOutput",
+        "title": "Show test output",
+        "category": "Code Sentinel"
+      },
+      {
+        "command": "codeSentinel.setApiKey",
+        "title": "Set AI API Key",
+        "category": "Code Sentinel"
+      },
+      {
+        "command": "codeSentinel.clearApiKey",
+        "title": "Clear AI API Key",
+        "category": "Code Sentinel"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "codeSentinel.runTestsAt",
+          "when": "false"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "codeSentinel.generateAndRunTests",
+          "when": "editorLangId == javascript || editorLangId == typescript || editorLangId == javascriptreact || editorLangId == typescriptreact",
+          "group": "codeSentinel@1"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Code Sentinel",
+      "properties": {
+        "codeSentinel.analysis.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show live diagnostics while editing JavaScript and TypeScript files."
+        },
+        "codeSentinel.analysis.debounceMs": {
+          "type": "number",
+          "default": 400,
+          "minimum": 50,
+          "maximum": 5000,
+          "description": "How long to wait after a keystroke before analysing the file."
+        },
+        "codeSentinel.analysis.strict": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable TypeScript strict checks (strict null checks and implicit any) for TypeScript files."
+        },
+        "codeSentinel.hover.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a short explanation, JSDoc, and an MDN or npm link when you hover."
+        },
+        "codeSentinel.testing.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the Run quick tests CodeLens and enable the test commands."
+        },
+        "codeSentinel.testing.timeoutMs": {
+          "type": "number",
+          "default": 2000,
+          "minimum": 200,
+          "maximum": 30000,
+          "description": "Time limit for each sandboxed test case."
+        },
+        "codeSentinel.testing.maxCases": {
+          "type": "number",
+          "default": 6,
+          "minimum": 1,
+          "maximum": 20,
+          "description": "How many generated cases to run. @example cases are always included on top of this cap."
+        },
+        "codeSentinel.statusBar.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the current file's error count and latest test result in the status bar."
+        },
+        "codeSentinel.ai.baseUrl": {
+          "type": "string",
+          "default": "https://api.openai.com/v1",
+          "markdownDescription": "OpenAI-compatible API base URL used to generate test cases. The API key is **not** stored in settings; run **Code Sentinel: Set AI API Key**."
+        },
+        "codeSentinel.ai.model": {
+          "type": "string",
+          "default": "gpt-4o-mini",
+          "description": "Model name sent to the OpenAI-compatible chat completions API."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "node esbuild.js && tsc --noEmit -p tsconfig.json",
+    "watch": "node esbuild.js --watch",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node esbuild.js && tsx --test test/*.test.ts",
+    "package": "npm run compile && vsce package --no-dependencies --allow-missing-repository"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^3.6.0",
+    "esbuild": "^0.24.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

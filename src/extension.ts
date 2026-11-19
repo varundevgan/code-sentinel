@@ -1,0 +1,100 @@
+import * as vscode from "vscode";
+import { AI_SECRET_KEY, readConfig } from "./config";
+import { isSupportedDocument, SUPPORTED_SELECTOR } from "./documents";
+import { AnalysisController } from "./ui/analysis";
+import { HealthModel, StatusBarController } from "./ui/health";
+import { SentinelHoverProvider, TestCodeLensProvider } from "./ui/providers";
+import { TestRunner } from "./ui/testRunner";
+
+export function activate(context: vscode.ExtensionContext): void {
+  const output = vscode.window.createOutputChannel("Code Sentinel");
+  const diagnostics = vscode.languages.createDiagnosticCollection("codeSentinel");
+  const health = new HealthModel();
+  const statusBar = new StatusBarController(health);
+  const analysis = new AnalysisController(diagnostics, health);
+  const lenses = new TestCodeLensProvider();
+  const tests = new TestRunner(context, output, health, lenses);
+  const hover = vscode.languages.registerHoverProvider(SUPPORTED_SELECTOR, new SentinelHoverProvider());
+  const codeLens = vscode.languages.registerCodeLensProvider(SUPPORTED_SELECTOR, lenses);
+
+  health.setFlags({
+    analysisEnabled: readConfig().analysisEnabled,
+    statusBarEnabled: readConfig().statusBarEnabled,
+  });
+
+  const syncActive = (editor: vscode.TextEditor | undefined): void => {
+    if (!editor || !isSupportedDocument(editor.document)) {
+      health.setActive(undefined);
+      return;
+    }
+    health.setActive(editor.document.uri.toString());
+    analysis.schedule(editor.document);
+  };
+
+  context.subscriptions.push(
+    output,
+    diagnostics,
+    health,
+    statusBar,
+    analysis,
+    lenses,
+    tests,
+    hover,
+    codeLens,
+    vscode.workspace.onDidOpenTextDocument((document) => analysis.schedule(document)),
+    vscode.workspace.onDidChangeTextDocument((event) => {
+      if (event.contentChanges.length === 0) return;
+      const uri = event.document.uri.toString();
+      tests.clearResults(uri);
+      analysis.schedule(event.document);
+    }),
+    vscode.workspace.onDidSaveTextDocument((document) => analysis.run(document)),
+    vscode.window.onDidChangeActiveTextEditor(syncActive),
+    vscode.workspace.onDidCloseTextDocument((document) => {
+      diagnostics.delete(document.uri);
+    }),
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration("codeSentinel")) {
+        analysis.reconfigure();
+        lenses.refresh();
+      }
+    }),
+    vscode.commands.registerCommand("codeSentinel.generateAndRunTests", () => tests.runAtCursor()),
+    vscode.commands.registerCommand("codeSentinel.runTestsAt", (uri: string, start: number) => tests.runAt(uri, start)),
+    vscode.commands.registerCommand("codeSentinel.analyzeFile", () => {
+      const editor = vscode.window.activeTextEditor;
+      if (editor) analysis.run(editor.document);
+    }),
+    vscode.commands.registerCommand("codeSentinel.showOutput", () => output.show(true)),
+    vscode.commands.registerCommand("codeSentinel.setApiKey", () => setApiKey(context)),
+    vscode.commands.registerCommand("codeSentinel.clearApiKey", () => clearApiKey(context)),
+  );
+
+  for (const document of vscode.workspace.textDocuments) analysis.schedule(document);
+  syncActive(vscode.window.activeTextEditor);
+}
+
+export function deactivate(): void {}
+
+async function setApiKey(context: vscode.ExtensionContext): Promise<void> {
+  const value = await vscode.window.showInputBox({
+    title: "Code Sentinel AI API key",
+    prompt: "Stored in VS Code Secret Storage for this extension. It is not written to settings.json. Leave the field empty to forget the saved key.",
+    password: true,
+    ignoreFocusOut: true,
+    placeHolder: "sk-...",
+  });
+  if (value === undefined) return;
+  if (!value.trim()) {
+    await context.secrets.delete(AI_SECRET_KEY);
+    void vscode.window.showInformationMessage("Code Sentinel forgot the AI API key. Test generation will use heuristics.");
+    return;
+  }
+  await context.secrets.store(AI_SECRET_KEY, value.trim());
+  void vscode.window.showInformationMessage("Code Sentinel saved the AI API key.");
+}
+
+async function clearApiKey(context: vscode.ExtensionContext): Promise<void> {
+  await context.secrets.delete(AI_SECRET_KEY);
+  void vscode.window.showInformationMessage("Code Sentinel forgot the AI API key.");
+}

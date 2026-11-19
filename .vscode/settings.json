@@ -1,0 +1,9 @@
+{
+  "files.exclude": {
+    "dist": true,
+    "dist-types": true,
+    "**/*.vsix": true
+  },
+  "typescript.tsc.autoDetect": "off",
+  "npm.exclude": ["watch"]
+}
