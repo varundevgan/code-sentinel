@@ -70,6 +70,21 @@ On top of the compiler it flags:
 
 `import` errors for packages that are not in this file's compilation are hidden. A name that really is missing, such as `notDefined` in the sample, is still reported.
 
+## Quick fixes
+
+The lightbulb on a Code Sentinel diagnostic offers an edit you can undo.
+
+| Diagnostic | Fix |
+| --- | --- |
+| `eqeqeq` | `==` becomes `===`, and `!=` becomes `!==`. `value == null` is not flagged, so it has no fix. |
+| `floating-promise` | Inserts `await`. If the surrounding function is not already `async`, the fix adds that keyword too. Constructors are left alone. |
+| `TS6133` and the other unused-name codes | Removes an unused variable, a spare declarator, an unused parameter, or an unused import when the shape is unambiguous. |
+| `TS7027` | Removes the unreachable statement. |
+
+`codeSentinel.fixes.enabled` turns these off.
+
+When `codeSentinel.fixes.ai` is on and an API key is saved, the lightbulb also shows **Fix with AI**. Choosing it asks the same OpenAI-compatible endpoint used for test generation and applies the returned edit. Undo puts the code back. The before and after text is written to the Code Sentinel output channel. Without a key, the action is hidden.
+
 ## Quick tests
 
 Put the cursor in a function and run **Code Sentinel: Generate & run tests for this function**, or click the CodeLens.
@@ -113,6 +128,8 @@ Results show up in three places: the CodeLens title, an inline mark after the fu
 | `codeSentinel.analysis.enabled` | `true` | Live diagnostics. |
 | `codeSentinel.analysis.debounceMs` | `400` | Wait after a keystroke before analysing. |
 | `codeSentinel.analysis.strict` | `false` | `strictNullChecks` and `noImplicitAny` for TypeScript files. |
+| `codeSentinel.fixes.enabled` | `true` | Quick fixes for `===`, `await`, unused names, and unreachable code. |
+| `codeSentinel.fixes.ai` | `true` | **Fix with AI** when an API key is saved. The edit can be undone. |
 | `codeSentinel.hover.enabled` | `true` | Hover cards. |
 | `codeSentinel.testing.enabled` | `true` | CodeLens and test commands. |
 | `codeSentinel.testing.timeoutMs` | `2000` | Per-case time limit. |
@@ -147,6 +164,7 @@ examples        files to open with F5
 
 - Analysis is one file at a time. Path aliases, project `types`, and installed `@types` packages are not loaded, so some real type errors stay hidden and some globals are `any`.
 - A promise saved in a variable and awaited later is still reported. The check is local to the call.
+- Quick fixes only cover the shapes listed above. A destructuring pattern or a binding the fixer does not recognise is left for Fix with AI, which still depends on the model returning offsets inside the file.
 - The test runner cannot see imported bindings. A function that calls `fs` or `react` will fail in the sandbox even when it is correct in the app.
 - Class instance fields (`count = 0`) are not initialised; method-syntax methods are called with a blank instance.
 - `@example` expected values are literals only.
@@ -154,6 +172,7 @@ examples        files to open with F5
 
 ## Roadmap
 
+- Quick fixes cover `===`, `await`, unused names, and unreachable code, plus Fix with AI when a key is set. More diagnostics can grow the same list.
 - Python support, then other languages, using the same diagnostics / hover / quick-test shape.
 - Project-aware TypeScript: respect `tsconfig.json` and the packages already installed in the workspace.
 - Publish to the Marketplace under a real publisher id, with the screenshots above.

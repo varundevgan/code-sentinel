@@ -8,6 +8,8 @@ export interface SentinelConfig {
   statusBarEnabled: boolean;
   debounceMs: number;
   strict: boolean;
+  fixesEnabled: boolean;
+  fixesAi: boolean;
   timeoutMs: number;
   maxCases: number;
   aiBaseUrl: string;
@@ -23,6 +25,8 @@ export function readConfig(): SentinelConfig {
     statusBarEnabled: asBoolean(config.get("statusBar.enabled"), true),
     debounceMs: clampNumber(config.get("analysis.debounceMs"), 400, 50, 5000),
     strict: asBoolean(config.get("analysis.strict"), false),
+    fixesEnabled: asBoolean(config.get("fixes.enabled"), true),
+    fixesAi: asBoolean(config.get("fixes.ai"), true),
     timeoutMs: clampNumber(config.get("testing.timeoutMs"), 2000, 200, 30_000),
     maxCases: clampNumber(config.get("testing.maxCases"), 6, 1, 20),
     aiBaseUrl: asNonEmptyString(config.get("ai.baseUrl"), "https://api.openai.com/v1"),
