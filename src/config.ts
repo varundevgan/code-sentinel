@@ -13,6 +13,8 @@ export interface SentinelConfig {
   complexityMaxCyclomatic: number;
   complexityMaxDepth: number;
   securityEnabled: boolean;
+  fixesEnabled: boolean;
+  fixesAi: boolean;
   timeoutMs: number;
   maxCases: number;
   aiBaseUrl: string;
@@ -33,6 +35,8 @@ export function readConfig(): SentinelConfig {
     complexityMaxCyclomatic: clampNumber(config.get("complexity.maxCyclomatic"), 10, 2, 100),
     complexityMaxDepth: clampNumber(config.get("complexity.maxDepth"), 4, 1, 20),
     securityEnabled: asBoolean(config.get("security.enabled"), true),
+    fixesEnabled: asBoolean(config.get("fixes.enabled"), true),
+    fixesAi: asBoolean(config.get("fixes.ai"), true),
     timeoutMs: clampNumber(config.get("testing.timeoutMs"), 2000, 200, 30_000),
     maxCases: clampNumber(config.get("testing.maxCases"), 6, 1, 20),
     aiBaseUrl: asNonEmptyString(config.get("ai.baseUrl"), "https://api.openai.com/v1"),
