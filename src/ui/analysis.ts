@@ -44,12 +44,23 @@ export class AnalysisController implements vscode.Disposable {
     this.versions.set(key, generation);
     const source = document.getText();
     const fileName = virtualFileName(document);
-    const strict = readConfig().strict;
+    const config = readConfig();
+    const strict = config.strict;
 
     let diagnostics: AnalysisDiagnostic[] = [];
     let skipped: string | undefined;
     try {
-      const result = analyze(source, fileName, { strict });
+      const result = analyze(source, fileName, {
+        strict,
+        security: config.securityEnabled,
+        complexity: config.complexityEnabled
+          ? {
+              maxLines: config.complexityMaxLines,
+              maxCyclomatic: config.complexityMaxCyclomatic,
+              maxDepth: config.complexityMaxDepth,
+            }
+          : false,
+      });
       diagnostics = result.diagnostics;
       skipped = result.skipped;
     } catch (error) {

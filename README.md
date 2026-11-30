@@ -4,7 +4,7 @@ Code Sentinel watches the JavaScript and TypeScript you are editing and tells yo
 
 It adds three things on top of the editor:
 
-- **Live diagnostics** for syntax errors, undefined names, unused locals, unreachable code, `==` where `===` was meant, and promises that are never awaited.
+- **Live diagnostics** for syntax errors, undefined names, unused locals, unreachable code, `==` where `===` was meant, promises that are never awaited, functions that are too long, too branched, or nested too deeply, and a few common security mistakes.
 - **Docs on hover** for your own JSDoc, common built-ins (with an MDN link), and imports (npm, or Node.js docs for built-in modules). When an AI API key is saved, hovering a function also adds a plain-English summary.
 - **Quick tests** for the function under the cursor. Cases come from `@example` tags, an optional OpenAI-compatible model, or a small heuristic. They run in a child process with a timeout.
 
@@ -70,6 +70,44 @@ On top of the compiler it flags:
 
 `import` errors for packages that are not in this file's compilation are hidden. A name that really is missing, such as `notDefined` in the sample, is still reported.
 
+## Quick fixes
+
+The lightbulb on a Code Sentinel diagnostic offers an edit you can undo.
+
+| Diagnostic | Fix |
+| --- | --- |
+| `eqeqeq` | `==` becomes `===`, and `!=` becomes `!==`. `value == null` is not flagged, so it has no fix. |
+| `floating-promise` | Inserts `await`. If the surrounding function is not already `async`, the fix adds that keyword too. Constructors are left alone. |
+| `TS6133` and the other unused-name codes | Removes an unused variable, a spare declarator, an unused parameter, or an unused import when the shape is unambiguous. |
+| `TS7027` | Removes the unreachable statement. |
+
+`codeSentinel.fixes.enabled` turns these off.
+
+When `codeSentinel.fixes.ai` is on and an API key is saved, the lightbulb also shows **Fix with AI**. Choosing it asks the same OpenAI-compatible endpoint used for test generation and applies the returned edit. Undo puts the code back. The before and after text is written to the Code Sentinel output channel. Without a key, the action is hidden.
+
+## Complexity warnings
+
+Code Sentinel measures each function on its own. A nested function is not added to its parent's score.
+
+| Code | What it means |
+| --- | --- |
+| `complexity-length` | The function spans more lines than `codeSentinel.complexity.maxLines` (default 40). Split it into smaller functions that each do one thing. |
+| `complexity-cyclomatic` | Branches, loops, `case` labels, `&&`, `||`, `??`, and ternaries push the score over `codeSentinel.complexity.maxCyclomatic` (default 10). Extract each branch so the function reads as a sequence of steps. |
+| `complexity-depth` | `if`, loops, `switch`, and `try` / `catch` nest deeper than `codeSentinel.complexity.maxDepth` (default 4). Return early, or move the inner block into a helper. |
+
+Turn the whole check off with `codeSentinel.complexity.enabled`. `examples/complexity.js` is a short file that trips all three.
+
+## Security checks
+
+These are warnings, not a security audit. Turn them off with `codeSentinel.security.enabled`. `examples/security.js` hits each one.
+
+| Code | What it means |
+| --- | --- |
+| `security-eval` | `eval` or `new Function` runs a string as code. Call a real function, or parse structured data. |
+| `security-secret` | A string matches a common API-key or token shape, or a high-entropy string is assigned to a name containing `key`, `secret`, `token`, or `password`. Placeholders such as `changeme` are left alone. Read the value from the environment or a secret store. |
+| `security-html` | An assignment to `innerHTML` or `outerHTML`, or a call to `document.write` / `document.writeln`. Use `textContent`, or sanitize markup before inserting it. |
+| `security-exec` | `child_process.exec` or `execSync` (including a binding imported from `child_process`) builds the command with `+` or a template substitution. Pass an argument array to `execFile` or `spawn`. A fixed string such as `exec("ls")` is not flagged. |
+
 ## Quick tests
 
 Put the cursor in a function and run **Code Sentinel: Generate & run tests for this function**, or click the CodeLens.
@@ -112,6 +150,26 @@ Each case runs in a fresh `vm` context inside a child process. The parent kills 
 
 Results show up in three places: the CodeLens title, an inline mark after the function name, and the **Code Sentinel** output channel. The status bar keeps the pass count for that file until you edit it.
 
+### Save as test file
+
+After a run with at least one passing case, a **Save as test file** CodeLens appears next to **Run quick tests**. The command palette has the same command. It writes the passing cases to `<name>.test.js` beside a JavaScript file, or `<name>.test.ts` beside a TypeScript file. Failing cases are left out. Saving again replaces that function's block and keeps blocks for other functions.
+
+`codeSentinel.testing.framework` chooses the style. The default is `node`:
+
+```js
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { clamp } = require("./demo.js");
+
+// code-sentinel:begin clamp
+test("inside the range", () => {
+  assert.equal(clamp(5, 0, 10), 5);
+});
+// code-sentinel:end clamp
+```
+
+`jest` uses global `expect`. `vitest` imports `expect` and `test` from `vitest`. Objects and arrays use deep equality. Turn the lens off with `codeSentinel.testing.saveToFile`. The source file has to be saved on disk first.
+
 ## Configuration
 
 | Setting | Default | What it does |
@@ -119,11 +177,20 @@ Results show up in three places: the CodeLens title, an inline mark after the fu
 | `codeSentinel.analysis.enabled` | `true` | Live diagnostics. |
 | `codeSentinel.analysis.debounceMs` | `400` | Wait after a keystroke before analysing. |
 | `codeSentinel.analysis.strict` | `false` | `strictNullChecks` and `noImplicitAny` for TypeScript files. |
+| `codeSentinel.complexity.enabled` | `true` | Length, cyclomatic complexity, and nesting warnings. |
+| `codeSentinel.complexity.maxLines` | `40` | Maximum function length. |
+| `codeSentinel.complexity.maxCyclomatic` | `10` | Maximum branch score. |
+| `codeSentinel.complexity.maxDepth` | `4` | Maximum nesting depth. |
+| `codeSentinel.security.enabled` | `true` | `eval`, hard-coded secrets, HTML sinks, and concatenated `exec`. |
+| `codeSentinel.fixes.enabled` | `true` | Quick fixes for `===`, `await`, unused names, and unreachable code. |
+| `codeSentinel.fixes.ai` | `true` | **Fix with AI** when an API key is saved. The edit can be undone. |
 | `codeSentinel.hover.enabled` | `true` | Hover cards. |
 | `codeSentinel.hover.explain` | `true` | Plain-English function summary when an API key is saved. Cached by function body. |
 | `codeSentinel.testing.enabled` | `true` | CodeLens and test commands. |
 | `codeSentinel.testing.timeoutMs` | `2000` | Per-case time limit. |
 | `codeSentinel.testing.maxCases` | `6` | Generated cases. `@example` cases are extra. |
+| `codeSentinel.testing.saveToFile` | `true` | **Save as test file** after a run with passing cases. |
+| `codeSentinel.testing.framework` | `node` | `node` (node:test/assert), `jest`, or `vitest`. |
 | `codeSentinel.statusBar.enabled` | `true` | Status bar summary. |
 | `codeSentinel.ai.baseUrl` | `https://api.openai.com/v1` | OpenAI-compatible origin. |
 | `codeSentinel.ai.model` | `gpt-4o-mini` | Model name. |
@@ -153,15 +220,23 @@ examples        files to open with F5
 ## Limitations
 
 - Analysis is one file at a time. Path aliases, project `types`, and installed `@types` packages are not loaded, so some real type errors stay hidden and some globals are `any`.
+- Complexity treats `&&`, `||`, and `??` as branches and does not understand early-return refactors for you. It only points at the function that crossed a threshold.
+- Security checks are pattern and syntax checks in the current file. They miss secrets that are built at runtime, and they do not model data flow into `exec`.
 - A promise saved in a variable and awaited later is still reported. The check is local to the call.
+- Quick fixes only cover the shapes listed above. A destructuring pattern or a binding the fixer does not recognise is left for Fix with AI, which still depends on the model returning offsets inside the file.
 - The test runner cannot see imported bindings. A function that calls `fs` or `react` will fail in the sandbox even when it is correct in the app.
 - Class instance fields (`count = 0`) are not initialised; method-syntax methods are called with a blank instance.
 - `@example` expected values are literals only.
+- Saved tests import the function by name. A function that is not exported, or that needs constructor arguments, will not run unchanged in the generated file. Only passing cases are written.
 - The hover summary is one or two sentences about the function under the name. It is not a proof, and a function whose body is outside the file is explained from the callee name only.
 - The child process is isolated from your files, but `vm` is not a security boundary.
 
 ## Roadmap
 
+- Complexity warnings for length, cyclomatic complexity, and nesting are included. Thresholds are settings.
+- The security checks above cover `eval`, hard-coded secrets, HTML sinks, and concatenated `exec`. Deeper taint tracking is still open.
+- Quick fixes cover `===`, `await`, unused names, and unreachable code, plus Fix with AI when a key is set. More diagnostics can grow the same list.
+- Passing quick tests can be saved as a `node:test`, Jest, or Vitest file. Running that file in the project's own test script is still up to the project.
 - Hover can explain a function in plain English when an API key is saved, and falls back to JSDoc without one.
 - Python support, then other languages, using the same diagnostics / hover / quick-test shape.
 - Project-aware TypeScript: respect `tsconfig.json` and the packages already installed in the workspace.
