@@ -121,6 +121,37 @@
           "default": false,
           "description": "Enable TypeScript strict checks (strict null checks and implicit any) for TypeScript files."
         },
+        "codeSentinel.complexity.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Warn when a function is too long, too branched, or nested too deeply."
+        },
+        "codeSentinel.complexity.maxLines": {
+          "type": "number",
+          "default": 40,
+          "minimum": 5,
+          "maximum": 500,
+          "description": "Warn when a function spans more lines than this."
+        },
+        "codeSentinel.complexity.maxCyclomatic": {
+          "type": "number",
+          "default": 10,
+          "minimum": 2,
+          "maximum": 100,
+          "description": "Warn when cyclomatic complexity (branches, loops, and logical operators) is higher than this."
+        },
+        "codeSentinel.complexity.maxDepth": {
+          "type": "number",
+          "default": 4,
+          "minimum": 1,
+          "maximum": 20,
+          "description": "Warn when if, loop, switch, or try blocks nest deeper than this."
+        },
+        "codeSentinel.security.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Flag eval, hard-coded secrets, unsafe HTML sinks, and child_process.exec commands built with string concatenation."
+        },
         "codeSentinel.fixes.enabled": {
           "type": "boolean",
           "default": true,
