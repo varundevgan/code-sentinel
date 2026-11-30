@@ -52,6 +52,7 @@ export class AnalysisController implements vscode.Disposable {
     try {
       const result = analyze(source, fileName, {
         strict,
+        security: config.securityEnabled,
         complexity: config.complexityEnabled
           ? {
               maxLines: config.complexityMaxLines,

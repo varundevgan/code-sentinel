@@ -4,6 +4,7 @@ import type { AnalysisDiagnostic, AnalysisResult, Severity } from "../types";
 import { errorMessage } from "../util";
 import { collectComplexityDiagnostics, DEFAULT_COMPLEXITY, type ComplexityThresholds } from "./complexity";
 import { collectRuleDiagnostics } from "./rules";
+import { collectSecurityDiagnostics } from "./security";
 import { withService, type ServiceOptions } from "./service";
 
 /** Module-resolution noise is expected: this pass sees one file and no node_modules. */
@@ -38,12 +39,14 @@ const DOWNGRADE_TO_WARNING = new Set<number>([
 export interface AnalyzeOptions extends ServiceOptions {
   /** `false` turns complexity warnings off. Omitted uses the default thresholds. */
   complexity?: false | ComplexityThresholds;
+  /** `false` turns the security checks off. Omitted leaves them on. */
+  security?: boolean;
 }
 
 /**
  * Analyse one JavaScript or TypeScript file without a project tsconfig.
  * Syntax, unresolved names, unused locals, and unreachable code come from the
- * TypeScript compiler. Loose equality, floating promises, and complexity are extra rules.
+ * TypeScript compiler. Loose equality, floating promises, complexity, and security checks are extra rules.
  */
 export function analyze(source: string, fileName: string, options: AnalyzeOptions = {}): AnalysisResult {
   if (fileName.endsWith(".d.ts")) {
@@ -70,6 +73,7 @@ export function analyze(source: string, fileName: string, options: AnalyzeOption
       diagnostics.push(...collectRuleDiagnostics(sourceFile, checker));
       const complexity = options.complexity === undefined ? DEFAULT_COMPLEXITY : options.complexity;
       if (complexity) diagnostics.push(...collectComplexityDiagnostics(sourceFile, complexity));
+      if (options.security !== false) diagnostics.push(...collectSecurityDiagnostics(sourceFile));
       return { diagnostics: dedupe(diagnostics).slice(0, 80) };
     });
   } catch (error) {

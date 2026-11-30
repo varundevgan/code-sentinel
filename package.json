@@ -141,6 +141,11 @@
           "maximum": 20,
           "description": "Warn when if, loop, switch, or try blocks nest deeper than this."
         },
+        "codeSentinel.security.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Flag eval, hard-coded secrets, unsafe HTML sinks, and child_process.exec commands built with string concatenation."
+        },
         "codeSentinel.hover.enabled": {
           "type": "boolean",
           "default": true,
