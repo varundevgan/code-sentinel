@@ -2,6 +2,7 @@ import * as ts from "typescript";
 import { MAX_SOURCE_CHARS } from "../limits";
 import type { AnalysisDiagnostic, AnalysisResult, Severity } from "../types";
 import { errorMessage } from "../util";
+import { collectComplexityDiagnostics, DEFAULT_COMPLEXITY, type ComplexityThresholds } from "./complexity";
 import { collectRuleDiagnostics } from "./rules";
 import { collectSecurityDiagnostics } from "./security";
 import { withService, type ServiceOptions } from "./service";
@@ -36,6 +37,8 @@ const DOWNGRADE_TO_WARNING = new Set<number>([
 ]);
 
 export interface AnalyzeOptions extends ServiceOptions {
+  /** `false` turns complexity warnings off. Omitted uses the default thresholds. */
+  complexity?: false | ComplexityThresholds;
   /** `false` turns the security checks off. Omitted leaves them on. */
   security?: boolean;
 }
@@ -43,7 +46,7 @@ export interface AnalyzeOptions extends ServiceOptions {
 /**
  * Analyse one JavaScript or TypeScript file without a project tsconfig.
  * Syntax, unresolved names, unused locals, and unreachable code come from the
- * TypeScript compiler. Loose equality, floating promises, and security checks are extra rules.
+ * TypeScript compiler. Loose equality, floating promises, complexity, and security checks are extra rules.
  */
 export function analyze(source: string, fileName: string, options: AnalyzeOptions = {}): AnalysisResult {
   if (fileName.endsWith(".d.ts")) {
@@ -68,6 +71,8 @@ export function analyze(source: string, fileName: string, options: AnalyzeOption
         .filter((diagnostic): diagnostic is AnalysisDiagnostic => diagnostic !== undefined);
 
       diagnostics.push(...collectRuleDiagnostics(sourceFile, checker));
+      const complexity = options.complexity === undefined ? DEFAULT_COMPLEXITY : options.complexity;
+      if (complexity) diagnostics.push(...collectComplexityDiagnostics(sourceFile, complexity));
       if (options.security !== false) diagnostics.push(...collectSecurityDiagnostics(sourceFile));
       return { diagnostics: dedupe(diagnostics).slice(0, 80) };
     });

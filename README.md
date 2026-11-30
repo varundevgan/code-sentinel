@@ -4,7 +4,7 @@ Code Sentinel watches the JavaScript and TypeScript you are editing and tells yo
 
 It adds three things on top of the editor:
 
-- **Live diagnostics** for syntax errors, undefined names, unused locals, unreachable code, `==` where `===` was meant, promises that are never awaited, and a few common security mistakes.
+- **Live diagnostics** for syntax errors, undefined names, unused locals, unreachable code, `==` where `===` was meant, promises that are never awaited, functions that are too long, too branched, or nested too deeply, and a few common security mistakes.
 - **Docs on hover** for your own JSDoc, common built-ins (with an MDN link), and imports (npm, or Node.js docs for built-in modules).
 - **Quick tests** for the function under the cursor. Cases come from `@example` tags, an optional OpenAI-compatible model, or a small heuristic. They run in a child process with a timeout.
 
@@ -70,6 +70,18 @@ On top of the compiler it flags:
 
 `import` errors for packages that are not in this file's compilation are hidden. A name that really is missing, such as `notDefined` in the sample, is still reported.
 
+## Complexity warnings
+
+Code Sentinel measures each function on its own. A nested function is not added to its parent's score.
+
+| Code | What it means |
+| --- | --- |
+| `complexity-length` | The function spans more lines than `codeSentinel.complexity.maxLines` (default 40). Split it into smaller functions that each do one thing. |
+| `complexity-cyclomatic` | Branches, loops, `case` labels, `&&`, `||`, `??`, and ternaries push the score over `codeSentinel.complexity.maxCyclomatic` (default 10). Extract each branch so the function reads as a sequence of steps. |
+| `complexity-depth` | `if`, loops, `switch`, and `try` / `catch` nest deeper than `codeSentinel.complexity.maxDepth` (default 4). Return early, or move the inner block into a helper. |
+
+Turn the whole check off with `codeSentinel.complexity.enabled`. `examples/complexity.js` is a short file that trips all three.
+
 ## Security checks
 
 These are warnings, not a security audit. Turn them off with `codeSentinel.security.enabled`. `examples/security.js` hits each one.
@@ -124,6 +136,10 @@ Results show up in three places: the CodeLens title, an inline mark after the fu
 | `codeSentinel.analysis.enabled` | `true` | Live diagnostics. |
 | `codeSentinel.analysis.debounceMs` | `400` | Wait after a keystroke before analysing. |
 | `codeSentinel.analysis.strict` | `false` | `strictNullChecks` and `noImplicitAny` for TypeScript files. |
+| `codeSentinel.complexity.enabled` | `true` | Length, cyclomatic complexity, and nesting warnings. |
+| `codeSentinel.complexity.maxLines` | `40` | Maximum function length. |
+| `codeSentinel.complexity.maxCyclomatic` | `10` | Maximum branch score. |
+| `codeSentinel.complexity.maxDepth` | `4` | Maximum nesting depth. |
 | `codeSentinel.security.enabled` | `true` | `eval`, hard-coded secrets, HTML sinks, and concatenated `exec`. |
 | `codeSentinel.hover.enabled` | `true` | Hover cards. |
 | `codeSentinel.testing.enabled` | `true` | CodeLens and test commands. |
@@ -158,6 +174,7 @@ examples        files to open with F5
 ## Limitations
 
 - Analysis is one file at a time. Path aliases, project `types`, and installed `@types` packages are not loaded, so some real type errors stay hidden and some globals are `any`.
+- Complexity treats `&&`, `||`, and `??` as branches and does not understand early-return refactors for you. It only points at the function that crossed a threshold.
 - Security checks are pattern and syntax checks in the current file. They miss secrets that are built at runtime, and they do not model data flow into `exec`.
 - A promise saved in a variable and awaited later is still reported. The check is local to the call.
 - The test runner cannot see imported bindings. A function that calls `fs` or `react` will fail in the sandbox even when it is correct in the app.
@@ -167,6 +184,7 @@ examples        files to open with F5
 
 ## Roadmap
 
+- Complexity warnings for length, cyclomatic complexity, and nesting are included. Thresholds are settings.
 - The security checks above cover `eval`, hard-coded secrets, HTML sinks, and concatenated `exec`. Deeper taint tracking is still open.
 - Python support, then other languages, using the same diagnostics / hover / quick-test shape.
 - Project-aware TypeScript: respect `tsconfig.json` and the packages already installed in the workspace.
