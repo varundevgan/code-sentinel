@@ -44,7 +44,8 @@
     "onCommand:codeSentinel.clearApiKey",
     "onCommand:codeSentinel.generateAndRunTests",
     "onCommand:codeSentinel.saveTests",
-    "onCommand:codeSentinel.analyzeFile"
+    "onCommand:codeSentinel.analyzeFile",
+    "onCommand:codeSentinel.fixWithAi"
   ],
   "contributes": {
     "commands": [
@@ -85,6 +86,11 @@
         "command": "codeSentinel.clearApiKey",
         "title": "Clear AI API Key",
         "category": "Code Sentinel"
+      },
+      {
+        "command": "codeSentinel.fixWithAi",
+        "title": "Fix with AI",
+        "category": "Code Sentinel"
       }
     ],
     "menus": {
@@ -121,6 +127,47 @@
           "type": "boolean",
           "default": false,
           "description": "Enable TypeScript strict checks (strict null checks and implicit any) for TypeScript files."
+        },
+        "codeSentinel.complexity.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Warn when a function is too long, too branched, or nested too deeply."
+        },
+        "codeSentinel.complexity.maxLines": {
+          "type": "number",
+          "default": 40,
+          "minimum": 5,
+          "maximum": 500,
+          "description": "Warn when a function spans more lines than this."
+        },
+        "codeSentinel.complexity.maxCyclomatic": {
+          "type": "number",
+          "default": 10,
+          "minimum": 2,
+          "maximum": 100,
+          "description": "Warn when cyclomatic complexity (branches, loops, and logical operators) is higher than this."
+        },
+        "codeSentinel.complexity.maxDepth": {
+          "type": "number",
+          "default": 4,
+          "minimum": 1,
+          "maximum": 20,
+          "description": "Warn when if, loop, switch, or try blocks nest deeper than this."
+        },
+        "codeSentinel.security.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Flag eval, hard-coded secrets, unsafe HTML sinks, and child_process.exec commands built with string concatenation."
+        },
+        "codeSentinel.fixes.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Offer quick fixes for Code Sentinel diagnostics, such as ===, await, and removing unused or unreachable code."
+        },
+        "codeSentinel.fixes.ai": {
+          "type": "boolean",
+          "default": true,
+          "description": "Offer Fix with AI on a Code Sentinel diagnostic when an API key is saved. The change is a normal edit and can be undone."
         },
         "codeSentinel.hover.enabled": {
           "type": "boolean",
