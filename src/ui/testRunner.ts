@@ -1,3 +1,4 @@
+import * as path from "node:path";
 import * as vscode from "vscode";
 import { AI_SECRET_KEY, readConfig } from "../config";
 import { isSupportedDocument, virtualFileName } from "../documents";
@@ -6,13 +7,15 @@ import { executeCases } from "../runner/run";
 import { prepareFile } from "../testgen/extract";
 import { pickExpression } from "../testgen/invoke";
 import { buildTestPlan } from "../testgen/plan";
-import type { FunctionTarget, RunReport } from "../types";
+import { mergeTestFile, renderSavedTests, testFileName, type SavedCase } from "../testgen/save";
+import type { FunctionTarget, RunReport, TestCase } from "../types";
 import { errorMessage } from "../util";
 import type { HealthModel } from "./health";
 import { locateFunction, type TestCodeLensProvider } from "./providers";
 
 export class TestRunner implements vscode.Disposable {
   private running = false;
+  private readonly saved = new Map<string, { target: FunctionTarget; passing: SavedCase[] }>();
   private readonly passDecoration: vscode.TextEditorDecorationType;
   private readonly failDecoration: vscode.TextEditorDecorationType;
   private readonly marks = new Map<string, DecorationMark[]>();
@@ -55,7 +58,38 @@ export class TestRunner implements vscode.Disposable {
     await this.run(document, start, start);
   }
 
+  async saveTests(uriString?: string, start?: number): Promise<void> {
+    if (!readConfig().saveTests) {
+      void vscode.window.showInformationMessage("Code Sentinel is not saving test files. Turn on codeSentinel.testing.saveToFile.");
+      return;
+    }
+    const document = uriString ? await openDocument(uriString) : vscode.window.activeTextEditor?.document;
+    if (!document || !isSupportedDocument(document)) {
+      void vscode.window.showInformationMessage("Open a JavaScript or TypeScript file first.");
+      return;
+    }
+    if (document.uri.scheme !== "file") {
+      void vscode.window.showInformationMessage("Save the source file before writing a test file next to it.");
+      return;
+    }
+    const offset = start ?? document.offsetAt(vscode.window.activeTextEditor?.selection.active ?? new vscode.Position(0, 0));
+    const target = locateFunction(document.getText(), virtualFileName(document), start, offset);
+    if (!target) {
+      void vscode.window.showInformationMessage("Put the cursor inside a function that has quick-test results.");
+      return;
+    }
+    const run = this.saved.get(`${document.uri.toString()}::${target.start}`);
+    if (!run || run.passing.length === 0) {
+      void vscode.window.showInformationMessage("Run quick tests first. Save as test file writes the cases that passed.");
+      return;
+    }
+    await this.writeTestFile(document, run.target, run.passing);
+  }
+
   clearResults(uri: string): void {
+    for (const key of this.saved.keys()) {
+      if (key.startsWith(`${uri}::`)) this.saved.delete(key);
+    }
     this.marks.delete(uri);
     this.lenses.clearSummaries(uri);
     this.health.clearTests(uri);
@@ -114,7 +148,7 @@ export class TestRunner implements vscode.Disposable {
         line: target.lensLine,
         notes: plan.notes,
       });
-      this.publish(document, target, report);
+      this.publish(document, target, report, plan.cases);
     } catch (error) {
       this.output.appendLine(`Code Sentinel could not run ${target.name}: ${errorMessage(error)}`);
       void vscode.window.showErrorMessage(`Code Sentinel could not run ${target.name}: ${errorMessage(error)}`);
@@ -124,12 +158,22 @@ export class TestRunner implements vscode.Disposable {
     }
   }
 
-  private publish(document: vscode.TextDocument, target: FunctionTarget, report: RunReport): void {
+  private publish(document: vscode.TextDocument, target: FunctionTarget, report: RunReport, planned: readonly TestCase[]): void {
     const uri = document.uri.toString();
     const summary = summaryLabel(report);
     this.output.clear();
     this.output.appendLine(formatRunReport(report));
     this.lenses.setSummary(uri, target.start, report.failed === 0 ? `$(check) ${summary}` : `$(x) ${summary}`);
+    const passing = report.cases.flatMap((testCase) => {
+      if (testCase.status !== "pass") return [];
+      const plannedCase = planned[Number(testCase.id.slice(1))];
+      if (!plannedCase) return [];
+      return [{ description: testCase.description, args: testCase.args, assertion: plannedCase.assertion }];
+    });
+    const saveKey = `${uri}::${target.start}`;
+    if (passing.length > 0) this.saved.set(saveKey, { target, passing });
+    else this.saved.delete(saveKey);
+    this.lenses.setSaveable(uri, target.start, passing.length > 0);
     this.health.setTests(uri, summary);
     const text = report.failed === 0 ? `  ✓ ${report.passed}/${report.cases.length}` : `  ✗ ${report.passed}/${report.cases.length}`;
     const color = new vscode.ThemeColor(report.failed === 0 ? "testing.iconPassed" : "testing.iconFailed");
@@ -146,6 +190,36 @@ export class TestRunner implements vscode.Disposable {
     if (report.cases.length > 0 && report.cases.every((testCase) => testCase.status === "error")) {
       void vscode.window.showErrorMessage(`Code Sentinel could not run ${target.name}. The output has the error.`);
     }
+  }
+
+  private async writeTestFile(document: vscode.TextDocument, target: FunctionTarget, passing: SavedCase[]): Promise<void> {
+    const config = readConfig();
+    const extension = path.extname(document.fileName);
+    const saved = { name: target.name, invoke: target.invoke, cases: passing };
+    let rendered;
+    try {
+      rendered = renderSavedTests({
+        framework: config.testFramework,
+        sourceFileName: document.fileName,
+        typescript: extension === ".ts" || extension === ".tsx",
+        fn: saved,
+      });
+    } catch (error) {
+      void vscode.window.showErrorMessage(`Code Sentinel could not write the test file: ${errorMessage(error)}`);
+      return;
+    }
+    const destination = vscode.Uri.file(path.join(path.dirname(document.uri.fsPath), testFileName(document.fileName)));
+    let existing: string | undefined;
+    try {
+      existing = Buffer.from(await vscode.workspace.fs.readFile(destination)).toString("utf8");
+    } catch {
+      existing = undefined;
+    }
+    const contents = mergeTestFile(existing, rendered);
+    await vscode.workspace.fs.writeFile(destination, Buffer.from(contents, "utf8"));
+    const opened = await vscode.workspace.openTextDocument(destination);
+    await vscode.window.showTextDocument(opened, { preview: false });
+    this.output.appendLine(`Saved ${passing.length} passing case${passing.length === 1 ? "" : "s"} for ${target.name} to ${destination.fsPath}.`);
   }
 
   private applyAll(): void {

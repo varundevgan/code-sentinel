@@ -43,6 +43,7 @@
     "onCommand:codeSentinel.setApiKey",
     "onCommand:codeSentinel.clearApiKey",
     "onCommand:codeSentinel.generateAndRunTests",
+    "onCommand:codeSentinel.saveTests",
     "onCommand:codeSentinel.analyzeFile",
     "onCommand:codeSentinel.fixWithAi"
   ],
@@ -59,6 +60,12 @@
         "title": "Run quick tests for a function",
         "category": "Code Sentinel",
         "icon": "$(beaker)"
+      },
+      {
+        "command": "codeSentinel.saveTests",
+        "title": "Save as test file",
+        "category": "Code Sentinel",
+        "icon": "$(save)"
       },
       {
         "command": "codeSentinel.analyzeFile",
@@ -185,6 +192,17 @@
           "minimum": 1,
           "maximum": 20,
           "description": "How many generated cases to run. @example cases are always included on top of this cap."
+        },
+        "codeSentinel.testing.saveToFile": {
+          "type": "boolean",
+          "default": true,
+          "description": "After quick tests run, offer Save as test file for the cases that passed."
+        },
+        "codeSentinel.testing.framework": {
+          "type": "string",
+          "enum": ["node", "jest", "vitest"],
+          "default": "node",
+          "description": "Style of the saved test file. node uses node:test and node:assert/strict. jest and vitest use expect."
         },
         "codeSentinel.statusBar.enabled": {
           "type": "boolean",

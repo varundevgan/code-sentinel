@@ -24,6 +24,7 @@ export class TestCodeLensProvider implements vscode.CodeLensProvider {
   private readonly emitter = new vscode.EventEmitter<void>();
   readonly onDidChangeCodeLenses = this.emitter.event;
   private readonly summaries = new Map<string, string>();
+  private readonly saveable = new Set<string>();
 
   setSummary(uri: string, start: number, summary: string): void {
     this.summaries.set(keyOf(uri, start), summary);
@@ -34,11 +35,24 @@ export class TestCodeLensProvider implements vscode.CodeLensProvider {
     this.emitter.fire();
   }
 
+  setSaveable(uri: string, start: number, saveable: boolean): void {
+    const key = keyOf(uri, start);
+    if (saveable) this.saveable.add(key);
+    else this.saveable.delete(key);
+    this.emitter.fire();
+  }
+
   clearSummaries(uri: string): void {
     let changed = false;
     for (const key of this.summaries.keys()) {
       if (key.startsWith(`${uri}::`)) {
         this.summaries.delete(key);
+        changed = true;
+      }
+    }
+    for (const key of this.saveable) {
+      if (key.startsWith(`${uri}::`)) {
+        this.saveable.delete(key);
         changed = true;
       }
     }
@@ -53,16 +67,33 @@ export class TestCodeLensProvider implements vscode.CodeLensProvider {
     } catch {
       return [];
     }
-    return functions.map((fn) => {
-      const summary = this.summaries.get(keyOf(document.uri.toString(), fn.start));
+    const config = readConfig();
+    const lenses: vscode.CodeLens[] = [];
+    for (const fn of functions) {
+      const key = keyOf(document.uri.toString(), fn.start);
+      const summary = this.summaries.get(key);
       const line = Math.min(fn.lensLine, Math.max(0, document.lineCount - 1));
-      return new vscode.CodeLens(new vscode.Range(line, 0, line, 0), {
-        title: summary ?? "$(beaker) Run quick tests",
-        command: "codeSentinel.runTestsAt",
-        arguments: [document.uri.toString(), fn.start],
-        tooltip: "Generate a handful of cases and run them in a sandbox",
-      });
-    });
+      const range = new vscode.Range(line, 0, line, 0);
+      lenses.push(
+        new vscode.CodeLens(range, {
+          title: summary ?? "$(beaker) Run quick tests",
+          command: "codeSentinel.runTestsAt",
+          arguments: [document.uri.toString(), fn.start],
+          tooltip: "Generate a handful of cases and run them in a sandbox",
+        }),
+      );
+      if (config.saveTests && this.saveable.has(key)) {
+        lenses.push(
+          new vscode.CodeLens(range, {
+            title: "$(save) Save as test file",
+            command: "codeSentinel.saveTests",
+            arguments: [document.uri.toString(), fn.start],
+            tooltip: "Write the passing cases to a test file next to this one",
+          }),
+        );
+      }
+    }
+    return lenses;
   }
 
   dispose(): void {
