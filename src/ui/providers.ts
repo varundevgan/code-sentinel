@@ -3,8 +3,11 @@ import { AI_SECRET_KEY, readConfig } from "../config";
 import { isSupportedDocument, virtualFileName } from "../documents";
 import { ExplainCache, explainFunction, findExplainTarget } from "../hover/explain";
 import { getHover, type HoverInfo } from "../hover/hover";
+import { getPythonHover } from "../python/hover";
+import { collectPythonFunctions } from "../python/scan";
 import { functionByStart, prepareFile } from "../testgen/extract";
 import type { FunctionTarget } from "../types";
+import type { PyFunction } from "../python/scan";
 
 export class SentinelHoverProvider implements vscode.HoverProvider {
   private readonly explanations = new ExplainCache();
@@ -14,6 +17,12 @@ export class SentinelHoverProvider implements vscode.HoverProvider {
   async provideHover(document: vscode.TextDocument, position: vscode.Position): Promise<vscode.Hover | undefined> {
     const config = readConfig();
     if (!config.hoverEnabled || !isSupportedDocument(document)) return undefined;
+    if (document.languageId === "python") {
+      if (!config.pythonHover) return undefined;
+      const info = getPythonHover(document.getText(), document.offsetAt(position));
+      if (!info) return undefined;
+      return toHover(document, info);
+    }
     const source = document.getText();
     const fileName = virtualFileName(document);
     const offset = document.offsetAt(position);
@@ -100,10 +109,11 @@ export class TestCodeLensProvider implements vscode.CodeLensProvider {
     if (!readConfig().testingEnabled || !isSupportedDocument(document)) return [];
     let functions: FunctionTarget[] = [];
     try {
-      functions = prepareFile(document.getText(), virtualFileName(document)).functions;
+      functions = document.languageId === "python" ? pythonTargets(document.getText()) : prepareFile(document.getText(), virtualFileName(document)).functions;
     } catch {
       return [];
     }
+    if (document.languageId === "python" && !readConfig().pythonTesting) return [];
     const config = readConfig();
     const lenses: vscode.CodeLens[] = [];
     for (const fn of functions) {
@@ -119,7 +129,7 @@ export class TestCodeLensProvider implements vscode.CodeLensProvider {
           tooltip: "Generate a handful of cases and run them in a sandbox",
         }),
       );
-      if (config.saveTests && this.saveable.has(key)) {
+      if (document.languageId !== "python" && config.saveTests && this.saveable.has(key)) {
         lenses.push(
           new vscode.CodeLens(range, {
             title: "$(save) Save as test file",
@@ -142,6 +152,29 @@ export function locateFunction(source: string, fileName: string, start: number |
   const prepared = prepareFile(source, fileName);
   if (start !== undefined) return functionByStart(prepared.functions, start);
   return functionByStart(prepared.functions, offset);
+}
+
+function pythonTargets(source: string): FunctionTarget[] {
+  return collectPythonFunctions(source).filter((fn) => fn.indent === 0).map(toTarget);
+}
+
+function toTarget(fn: PyFunction): FunctionTarget {
+  return {
+    name: fn.name,
+    start: fn.start,
+    end: fn.end,
+    fullStart: fn.start,
+    lensLine: fn.line,
+    nameStart: fn.nameStart,
+    nameLength: fn.name.length,
+    params: fn.params.map((name) => ({ name, optional: false, rest: false })),
+    isAsync: fn.async,
+    jsdoc: fn.docstring,
+    sourceText: fn.source,
+    examples: fn.examples,
+    exampleNotes: fn.exampleNotes,
+    invoke: { kind: "function", name: fn.name },
+  };
 }
 
 function keyOf(uri: string, start: number): string {

@@ -23,6 +23,15 @@ export interface SentinelConfig {
   testFramework: "node" | "jest" | "vitest";
   aiBaseUrl: string;
   aiModel: string;
+  pythonEnabled: boolean;
+  pythonHover: boolean;
+  pythonTesting: boolean;
+  pythonComplexity: boolean;
+  pythonSecurity: boolean;
+  pythonMaxLines: number;
+  pythonMaxCyclomatic: number;
+  pythonMaxDepth: number;
+  pythonCommand: string;
 }
 
 export function readConfig(): SentinelConfig {
@@ -48,6 +57,15 @@ export function readConfig(): SentinelConfig {
     testFramework: testFramework(config.get("testing.framework")),
     aiBaseUrl: asNonEmptyString(config.get("ai.baseUrl"), "https://api.openai.com/v1"),
     aiModel: asNonEmptyString(config.get("ai.model"), "gpt-4o-mini"),
+    pythonEnabled: asBoolean(config.get("python.enabled"), true),
+    pythonHover: asBoolean(config.get("python.hover"), true),
+    pythonTesting: asBoolean(config.get("python.testing"), true),
+    pythonComplexity: asBoolean(config.get("python.complexity"), true),
+    pythonSecurity: asBoolean(config.get("python.security"), true),
+    pythonMaxLines: clampNumber(config.get("python.maxLines"), 40, 5, 500),
+    pythonMaxCyclomatic: clampNumber(config.get("python.maxCyclomatic"), 10, 2, 100),
+    pythonMaxDepth: clampNumber(config.get("python.maxDepth"), 4, 1, 20),
+    pythonCommand: asNonEmptyString(config.get("python.command"), "python3"),
   };
 }
 
