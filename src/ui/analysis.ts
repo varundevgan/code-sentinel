@@ -59,7 +59,17 @@ export class AnalysisController implements vscode.Disposable {
     let diagnostics: AnalysisDiagnostic[] = [];
     let skipped: string | undefined;
     try {
-      const result = analyze(source, fileName, { strict });
+      const result = analyze(source, fileName, {
+        strict,
+        security: config.securityEnabled,
+        complexity: config.complexityEnabled
+          ? {
+              maxLines: config.complexityMaxLines,
+              maxCyclomatic: config.complexityMaxCyclomatic,
+              maxDepth: config.complexityMaxDepth,
+            }
+          : false,
+      });
       diagnostics = result.diagnostics;
       skipped = result.skipped;
     } catch (error) {
