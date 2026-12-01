@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import { AI_SECRET_KEY, readConfig } from "./config";
 import { isSupportedDocument, SUPPORTED_SELECTOR } from "./documents";
 import { AnalysisController } from "./ui/analysis";
+import { FileActionsController } from "./ui/fileActions";
 import { HealthModel, StatusBarController } from "./ui/health";
 import { applyAiFix, fixAllInFile, fixAllWithAi, FixAllCodeLensProvider, SentinelCodeActionProvider, showFileProblems } from "./ui/codeActions";
 import { generateJsDoc, JsdocCodeActionProvider, JsdocCodeLensProvider } from "./ui/jsdoc";
@@ -13,6 +14,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const diagnostics = vscode.languages.createDiagnosticCollection("codeSentinel");
   const health = new HealthModel();
   const statusBar = new StatusBarController(health);
+  const fileActions = new FileActionsController();
   const analysis = new AnalysisController(diagnostics, health);
   const lenses = new TestCodeLensProvider();
   const tests = new TestRunner(context, output, health, lenses);
@@ -53,6 +55,7 @@ export function activate(context: vscode.ExtensionContext): void {
     diagnostics,
     health,
     statusBar,
+    fileActions,
     analysis,
     lenses,
     tests,

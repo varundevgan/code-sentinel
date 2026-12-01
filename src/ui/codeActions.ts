@@ -89,12 +89,17 @@ export class FixAllCodeLensProvider implements vscode.CodeLensProvider, vscode.D
   private readonly diagnosticsListener: vscode.Disposable;
 
   constructor() {
-    this.diagnosticsListener = vscode.languages.onDidChangeDiagnostics(() => this.emitter.fire());
+    this.diagnosticsListener = vscode.Disposable.from(
+      vscode.languages.onDidChangeDiagnostics(() => this.emitter.fire()),
+      vscode.workspace.onDidChangeConfiguration((event) => {
+        if (event.affectsConfiguration("codeSentinel")) this.emitter.fire();
+      }),
+    );
   }
 
   provideCodeLenses(document: vscode.TextDocument): vscode.CodeLens[] {
     const config = readConfig();
-    if (!config.fixesEnabled || !config.fixAll || !isSupportedDocument(document)) return [];
+    if (!config.fixesEnabled || !config.fixAll || !config.topCodeLens || !isSupportedDocument(document)) return [];
     const problems = sentinelDiagnostics(document);
     if (problems.length === 0) return [];
     const title = `$(wrench) ${problems.length} Code Sentinel problem${problems.length === 1 ? "" : "s"} — Fix all`;
