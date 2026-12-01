@@ -50,7 +50,8 @@
     "onCommand:codeSentinel.fixWithAi",
     "onCommand:codeSentinel.fixAll",
     "onCommand:codeSentinel.fixAllWithAi",
-    "onCommand:codeSentinel.showFileProblems"
+    "onCommand:codeSentinel.showFileProblems",
+    "onCommand:codeSentinel.generateJsDoc"
   ],
   "contributes": {
     "commands": [
@@ -112,6 +113,12 @@
         "command": "codeSentinel.showFileProblems",
         "title": "Show problems in file",
         "category": "Code Sentinel"
+      },
+      {
+        "command": "codeSentinel.generateJsDoc",
+        "title": "Generate JSDoc for all functions",
+        "category": "Code Sentinel",
+        "icon": "$(book)"
       }
     ],
     "menus": {
@@ -194,6 +201,11 @@
           "type": "boolean",
           "default": true,
           "description": "Offer Fix all for the safe automatic fixes in the current file (===, await, unused names, and unreachable code)."
+        },
+        "codeSentinel.jsdoc.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Offer Generate JSDoc for functions that do not already have a comment. Python functions get a docstring."
         },
         "codeSentinel.hover.enabled": {
           "type": "boolean",

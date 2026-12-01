@@ -83,6 +83,8 @@ The lightbulb on a Code Sentinel diagnostic offers an edit you can undo.
 
 `codeSentinel.fixes.enabled` turns these off. `examples/demo.js` has one of each: `==`, an unused local, an unreachable `return`, two floating promises, and a missing name. The first four get a lightbulb fix. `notDefined` does not, because guessing a name is not safe.
 
+When `codeSentinel.fixes.ai` is on and an API key is saved, the lightbulb also shows **Fix with AI**. Choosing it asks the same OpenAI-compatible endpoint used for test generation and applies the returned edit. Undo puts the code back. The before and after text is written to the Code Sentinel output channel. Without a key, the action is hidden.
+
 ### Fix all in file
 
 **Code Sentinel: Fix all problems in file** applies every safe fix in the active file in one step. Undo puts them all back. A message says how many were fixed and how many still need a manual edit. Overlapping edits are applied from the top of the file, identical inserts (two `async` keywords on the same function) are kept once, and the file is checked again so a skipped edit can run after the one that blocked it.
@@ -97,6 +99,16 @@ You can start it from any of these places:
 `codeSentinel.fixes.fixAll` turns that off. Python warnings are listed, but they are not rewritten automatically. `examples/fix-all.js` is a short file made for this command.
 
 **Fix all with AI…** is a separate item. It appears only when an API key is saved. It writes the suggested edits to the output channel and waits for you to choose Apply. It is not part of the automatic Fix all, and it does not run on save.
+
+## Generate JSDoc
+
+The first line of a JavaScript or TypeScript file shows **Generate JSDoc for N functions** when some functions have no `/** */` comment. The same command is in the command palette and the Source Action menu. Each undocumented function also has an **Add JSDoc** CodeLens and lightbulb item.
+
+Without an API key, the comment is a template: a sentence made from the function name (`classify` becomes `Classify.`), `@param` for each parameter, `@returns`, plus `@async` and `@throws` when they apply. Types come from a TypeScript annotation, a default value, or how the parameter is used. With an API key, Code Sentinel asks the model for a one-line description and short parameter and return notes, a few functions at a time. A batch that is not usable JSON falls back to the template. Every comment is inserted in one edit, so Undo removes them together.
+
+Functions that already have a `/** */` comment are skipped. A Python file gets the same action for functions that have no docstring. A one-line `def f(): return 1` is left alone, because there is no indented body to put the docstring in.
+
+`examples/needs-jsdoc.js` is a file with nothing documented yet. Turn the action off with `codeSentinel.jsdoc.enabled`.
 
 ## Complexity warnings
 
@@ -198,6 +210,7 @@ test("inside the range", () => {
 | `codeSentinel.fixes.enabled` | `true` | Quick fixes for `===`, `await`, unused names, and unreachable code. |
 | `codeSentinel.fixes.ai` | `true` | **Fix with AI** when an API key is saved. The edit can be undone. |
 | `codeSentinel.fixes.fixAll` | `true` | **Fix all** for the safe automatic fixes in the current file. |
+| `codeSentinel.jsdoc.enabled` | `true` | **Generate JSDoc** for functions that have no comment. |
 | `codeSentinel.hover.enabled` | `true` | Hover cards. |
 | `codeSentinel.hover.explain` | `true` | Plain-English function summary when an API key is saved. Cached by function body. |
 | `codeSentinel.testing.enabled` | `true` | CodeLens and test commands. |
