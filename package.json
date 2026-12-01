@@ -47,7 +47,8 @@
     "onCommand:codeSentinel.generateAndRunTests",
     "onCommand:codeSentinel.saveTests",
     "onCommand:codeSentinel.analyzeFile",
-    "onCommand:codeSentinel.fixWithAi"
+    "onCommand:codeSentinel.fixWithAi",
+    "onCommand:codeSentinel.generateJsDoc"
   ],
   "contributes": {
     "commands": [
@@ -93,6 +94,12 @@
         "command": "codeSentinel.fixWithAi",
         "title": "Fix with AI",
         "category": "Code Sentinel"
+      },
+      {
+        "command": "codeSentinel.generateJsDoc",
+        "title": "Generate JSDoc for all functions",
+        "category": "Code Sentinel",
+        "icon": "$(book)"
       }
     ],
     "menus": {
@@ -170,6 +177,11 @@
           "type": "boolean",
           "default": true,
           "description": "Offer Fix with AI on a Code Sentinel diagnostic when an API key is saved. The change is a normal edit and can be undone."
+        },
+        "codeSentinel.jsdoc.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Offer Generate JSDoc for functions that do not already have a comment. Python functions get a docstring."
         },
         "codeSentinel.hover.enabled": {
           "type": "boolean",

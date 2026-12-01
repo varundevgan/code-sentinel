@@ -4,6 +4,7 @@ import { isSupportedDocument, SUPPORTED_SELECTOR } from "./documents";
 import { AnalysisController } from "./ui/analysis";
 import { HealthModel, StatusBarController } from "./ui/health";
 import { applyAiFix, SentinelCodeActionProvider } from "./ui/codeActions";
+import { generateJsDoc, JsdocCodeActionProvider, JsdocCodeLensProvider } from "./ui/jsdoc";
 import { SentinelHoverProvider, TestCodeLensProvider } from "./ui/providers";
 import { TestRunner } from "./ui/testRunner";
 
@@ -17,9 +18,14 @@ export function activate(context: vscode.ExtensionContext): void {
   const tests = new TestRunner(context, output, health, lenses);
   const hover = vscode.languages.registerHoverProvider(SUPPORTED_SELECTOR, new SentinelHoverProvider(context.secrets));
   const codeLens = vscode.languages.registerCodeLensProvider(SUPPORTED_SELECTOR, lenses);
+  const jsdocLenses = new JsdocCodeLensProvider();
   const codeActions = vscode.languages.registerCodeActionsProvider(SUPPORTED_SELECTOR, new SentinelCodeActionProvider(context.secrets), {
     providedCodeActionKinds: [vscode.CodeActionKind.QuickFix],
   });
+  const jsdocActions = vscode.languages.registerCodeActionsProvider(SUPPORTED_SELECTOR, new JsdocCodeActionProvider(), {
+    providedCodeActionKinds: [vscode.CodeActionKind.QuickFix, vscode.CodeActionKind.Source, vscode.CodeActionKind.Source.append("codeSentinel")],
+  });
+  const jsdocCodeLens = vscode.languages.registerCodeLensProvider(SUPPORTED_SELECTOR, jsdocLenses);
 
   health.setFlags({
     analysisEnabled: readConfig().analysisEnabled,
@@ -45,7 +51,10 @@ export function activate(context: vscode.ExtensionContext): void {
     tests,
     hover,
     codeLens,
+    jsdocLenses,
+    jsdocCodeLens,
     codeActions,
+    jsdocActions,
     vscode.workspace.onDidOpenTextDocument((document) => analysis.schedule(document)),
     vscode.workspace.onDidChangeTextDocument((event) => {
       if (event.contentChanges.length === 0) return;
@@ -75,6 +84,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("codeSentinel.setApiKey", () => setApiKey(context)),
     vscode.commands.registerCommand("codeSentinel.clearApiKey", () => clearApiKey(context)),
     vscode.commands.registerCommand("codeSentinel.fixWithAi", (uri: string, diagnostic) => applyAiFix(context.secrets, output, uri, diagnostic)),
+    vscode.commands.registerCommand("codeSentinel.generateJsDoc", (uri?: string, insertAt?: number) => generateJsDoc(context.secrets, uri, insertAt)),
   );
 
   for (const document of vscode.workspace.textDocuments) analysis.schedule(document);
