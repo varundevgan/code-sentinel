@@ -95,6 +95,7 @@ You can start it from any of these places:
 - The Source Action menu, and `editor.codeActionsOnSave` with `source.fixAll.codeSentinel`.
 - The command palette.
 - The shield in the status bar, or the **N problems — Fix all** CodeLens on the first line. Both open a list of every problem in the file. **Fix all** is the first item. Choosing a problem jumps to it.
+- The editor title bar button, and the **N fixable** status item next to the shield. Both run Fix all directly. They stay put when you scroll. Each one is hidden when the file has no Code Sentinel problems.
 
 `codeSentinel.fixes.fixAll` turns that off. Python warnings are listed, but they are not rewritten automatically. `examples/fix-all.js` is a short file made for this command.
 
@@ -109,6 +110,8 @@ Without an API key, the comment is a template: a sentence made from the function
 Functions that already have a `/** */` comment are skipped. A Python file gets the same action for functions that have no docstring. A one-line `def f(): return 1` is left alone, because there is no indented body to put the docstring in.
 
 `examples/needs-jsdoc.js` is a file with nothing documented yet. Turn the action off with `codeSentinel.jsdoc.enabled`.
+
+The top-of-file CodeLens scrolls away with the first line. `codeSentinel.actions.topCodeLens` hides that lens and leaves the per-function **Add JSDoc** lens. `codeSentinel.actions.titleButtons` and `codeSentinel.actions.statusItems` turn the Fix all title button and the status count off. The title button only appears for JavaScript, TypeScript, and Python files, and only when the file has Code Sentinel problems.
 
 ## Complexity warnings
 
@@ -211,6 +214,9 @@ test("inside the range", () => {
 | `codeSentinel.fixes.ai` | `true` | **Fix with AI** when an API key is saved. The edit can be undone. |
 | `codeSentinel.fixes.fixAll` | `true` | **Fix all** for the safe automatic fixes in the current file. |
 | `codeSentinel.jsdoc.enabled` | `true` | **Generate JSDoc** for functions that have no comment. |
+| `codeSentinel.actions.titleButtons` | `true` | Title bar button for Fix all, only when the file has problems. |
+| `codeSentinel.actions.statusItems` | `true` | Status bar count, **N fixable**, hidden at zero. |
+| `codeSentinel.actions.topCodeLens` | `true` | Top-of-file CodeLens. Per-function Add JSDoc stays either way. |
 | `codeSentinel.hover.enabled` | `true` | Hover cards. |
 | `codeSentinel.hover.explain` | `true` | Plain-English function summary when an API key is saved. Cached by function body. |
 | `codeSentinel.testing.enabled` | `true` | CodeLens and test commands. |

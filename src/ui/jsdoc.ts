@@ -30,14 +30,17 @@ export class JsdocCodeLensProvider implements vscode.CodeLensProvider, vscode.Di
     }
     if (targets.length === 0) return [];
     const noun = document.languageId === "python" ? "docstring" : "JSDoc";
-    const lenses = [
-      new vscode.CodeLens(new vscode.Range(0, 0, 0, 0), {
-        title: `$(book) Generate ${noun} for ${targets.length} function${targets.length === 1 ? "" : "s"}`,
-        command: "codeSentinel.generateJsDoc",
-        arguments: [document.uri.toString()],
-        tooltip: "Write a comment above every function that does not have one",
-      }),
-    ];
+    const lenses: vscode.CodeLens[] = [];
+    if (readConfig().topCodeLens) {
+      lenses.push(
+        new vscode.CodeLens(new vscode.Range(0, 0, 0, 0), {
+          title: `$(book) Generate ${noun} for ${targets.length} function${targets.length === 1 ? "" : "s"}`,
+          command: "codeSentinel.generateJsDoc",
+          arguments: [document.uri.toString()],
+          tooltip: "Write a comment above every function that does not have one",
+        }),
+      );
+    }
     for (const target of targets) {
       const line = Math.min(target.line, Math.max(0, document.lineCount - 1));
       lenses.push(
