@@ -9,7 +9,24 @@ describe("hover docs", () => {
     const hover = getHover(source, "math.js", offset);
     assert.ok(hover);
     assert.match(hover.markdown, /Add two numbers/);
-    assert.match(hover.markdown, /add/);
+    assert.equal(hover.hintOnly, undefined);
+    assert.equal(hover.markdown.includes("function add"), false);
+  });
+
+  it("does not repeat a function signature the editor already shows", () => {
+    const source = "function classify(count, label, items, enabled) { return label; }\n";
+    const hover = getHover(source, "sample.js", source.indexOf("classify"));
+    assert.ok(hover);
+    assert.equal(hover.hintOnly, true);
+    assert.match(hover.markdown, /\/\*\* \*\/` comment, or set an AI API key/);
+    assert.equal(hover.markdown.includes("function classify"), false);
+
+    const documented = "/** Keep a count in range. */\nfunction classify(count, label, items, enabled) { return label; }\n";
+    const withDocs = getHover(documented, "sample.js", documented.indexOf("function classify") + "function ".length);
+    assert.ok(withDocs);
+    assert.match(withDocs.markdown, /Keep a count in range/);
+    assert.equal(withDocs.hintOnly, undefined);
+    assert.equal(withDocs.markdown.includes("function classify"), false);
   });
 
   it("links Array.prototype.map to MDN", () => {

@@ -47,7 +47,10 @@
     "onCommand:codeSentinel.generateAndRunTests",
     "onCommand:codeSentinel.saveTests",
     "onCommand:codeSentinel.analyzeFile",
-    "onCommand:codeSentinel.fixWithAi"
+    "onCommand:codeSentinel.fixWithAi",
+    "onCommand:codeSentinel.fixAll",
+    "onCommand:codeSentinel.fixAllWithAi",
+    "onCommand:codeSentinel.showFileProblems"
   ],
   "contributes": {
     "commands": [
@@ -92,6 +95,22 @@
       {
         "command": "codeSentinel.fixWithAi",
         "title": "Fix with AI",
+        "category": "Code Sentinel"
+      },
+      {
+        "command": "codeSentinel.fixAll",
+        "title": "Fix all problems in file",
+        "category": "Code Sentinel",
+        "icon": "$(wrench)"
+      },
+      {
+        "command": "codeSentinel.fixAllWithAi",
+        "title": "Fix all problems in file with AI",
+        "category": "Code Sentinel"
+      },
+      {
+        "command": "codeSentinel.showFileProblems",
+        "title": "Show problems in file",
         "category": "Code Sentinel"
       }
     ],
@@ -170,6 +189,11 @@
           "type": "boolean",
           "default": true,
           "description": "Offer Fix with AI on a Code Sentinel diagnostic when an API key is saved. The change is a normal edit and can be undone."
+        },
+        "codeSentinel.fixes.fixAll": {
+          "type": "boolean",
+          "default": true,
+          "description": "Offer Fix all for the safe automatic fixes in the current file (===, await, unused names, and unreachable code)."
         },
         "codeSentinel.hover.enabled": {
           "type": "boolean",
