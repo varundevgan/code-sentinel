@@ -17,6 +17,7 @@ export interface SentinelConfig {
   securityEnabled: boolean;
   fixesEnabled: boolean;
   fixesAi: boolean;
+  fixAll: boolean;
   jsdocEnabled: boolean;
   timeoutMs: number;
   maxCases: number;
@@ -52,6 +53,7 @@ export function readConfig(): SentinelConfig {
     securityEnabled: asBoolean(config.get("security.enabled"), true),
     fixesEnabled: asBoolean(config.get("fixes.enabled"), true),
     fixesAi: asBoolean(config.get("fixes.ai"), true),
+    fixAll: asBoolean(config.get("fixes.fixAll"), true),
     jsdocEnabled: asBoolean(config.get("jsdoc.enabled"), true),
     timeoutMs: clampNumber(config.get("testing.timeoutMs"), 2000, 200, 30_000),
     maxCases: clampNumber(config.get("testing.maxCases"), 6, 1, 20),

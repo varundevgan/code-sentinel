@@ -45,7 +45,8 @@ export class SentinelHoverProvider implements vscode.HoverProvider {
         settings: { apiKey, baseUrl: config.aiBaseUrl, model: config.aiModel },
         cache: this.explanations,
       });
-      const markdown = [`**What it does**`, "", summary, base?.markdown].filter(Boolean).join("\n\n");
+      const extra = base && !base.hintOnly ? base.markdown : "";
+      const markdown = [`**What it does**`, "", summary, extra].filter(Boolean).join("\n\n");
       return toHover(document, {
         markdown,
         start: base?.start ?? target.start,

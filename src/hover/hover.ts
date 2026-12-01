@@ -8,7 +8,12 @@ export interface HoverInfo {
   markdown: string;
   start: number;
   length: number;
+  /** The editor already shows the signature, so this card is only a prompt. */
+  hintOnly?: boolean;
 }
+
+/** Shown when a user function has no JSDoc and no AI summary. The signature is left to VS Code. */
+export const SIGNATURE_HINT = "Add a `/** */` comment, or set an AI API key, for a plain-English explanation.";
 
 export function getHover(source: string, fileName: string, offset: number, options: ServiceOptions = {}): HoverInfo | undefined {
   if (source.length > MAX_SOURCE_CHARS || offset < 0 || offset > source.length) return undefined;
@@ -17,6 +22,7 @@ export function getHover(source: string, fileName: string, offset: number, optio
       const imported = findImportedModule(sourceFile, offset);
       const quick = service.getQuickInfoAtPosition(loadedName, offset);
       const sections: string[] = [];
+      let hintOnly = false;
 
       if (quick) {
         const signature = ts.displayPartsToString(quick.displayParts).trim();
@@ -25,12 +31,13 @@ export function getHover(source: string, fileName: string, offset: number, optio
         const api = symbolNode ? describeApi(checker, sourceFile, symbolNode, documentation) : undefined;
         const userDocs = api?.fromLibrary ? "" : formatUserDocs(documentation, quick.tags ?? []);
 
-        if (signature) sections.push(fence(signature));
         if (api?.fromLibrary && (api.summary || api.url)) {
           if (api.summary) sections.push(api.summary);
           if (api.url) sections.push(`[Read the docs](${api.url})`);
         } else if (userDocs) {
           sections.push(userDocs);
+        } else if (signature && isFunctionSignature(signature, quick.kind)) {
+          sections.push(SIGNATURE_HINT);
         }
       }
 
@@ -43,7 +50,8 @@ export function getHover(source: string, fileName: string, offset: number, optio
       if (!markdown) return undefined;
       const span = quick?.textSpan ?? imported?.span ?? spanOf(findNodeAt(sourceFile, offset));
       if (!span) return undefined;
-      return { markdown, start: span.start, length: Math.max(1, span.length) };
+      hintOnly = sections.length === 1 && sections[0] === SIGNATURE_HINT;
+      return { markdown, start: span.start, length: Math.max(1, span.length), hintOnly: hintOnly || undefined };
     });
   } catch {
     return undefined;
@@ -153,6 +161,13 @@ function firstSentence(text: string): string | undefined {
   const dot = cleaned.indexOf(". ");
   if (dot >= 40 && dot <= 280) return cleaned.slice(0, dot + 1);
   return cleaned.length > 220 ? `${cleaned.slice(0, 217)}...` : cleaned;
+}
+
+function isFunctionSignature(signature: string, kind: string): boolean {
+  if (kind === "function" || kind === "local function" || kind === "method" || kind === "constructor" || kind === "getter" || kind === "setter") {
+    return true;
+  }
+  return /^\s*(async\s+)?function\b/.test(signature) || signature.includes("=>");
 }
 
 function fence(code: string, language = "typescript"): string {

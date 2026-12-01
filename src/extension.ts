@@ -3,7 +3,7 @@ import { AI_SECRET_KEY, readConfig } from "./config";
 import { isSupportedDocument, SUPPORTED_SELECTOR } from "./documents";
 import { AnalysisController } from "./ui/analysis";
 import { HealthModel, StatusBarController } from "./ui/health";
-import { applyAiFix, SentinelCodeActionProvider } from "./ui/codeActions";
+import { applyAiFix, fixAllInFile, fixAllWithAi, FixAllCodeLensProvider, SentinelCodeActionProvider, showFileProblems } from "./ui/codeActions";
 import { generateJsDoc, JsdocCodeActionProvider, JsdocCodeLensProvider } from "./ui/jsdoc";
 import { SentinelHoverProvider, TestCodeLensProvider } from "./ui/providers";
 import { TestRunner } from "./ui/testRunner";
@@ -18,10 +18,17 @@ export function activate(context: vscode.ExtensionContext): void {
   const tests = new TestRunner(context, output, health, lenses);
   const hover = vscode.languages.registerHoverProvider(SUPPORTED_SELECTOR, new SentinelHoverProvider(context.secrets));
   const codeLens = vscode.languages.registerCodeLensProvider(SUPPORTED_SELECTOR, lenses);
+  const fixAllLenses = new FixAllCodeLensProvider();
   const jsdocLenses = new JsdocCodeLensProvider();
   const codeActions = vscode.languages.registerCodeActionsProvider(SUPPORTED_SELECTOR, new SentinelCodeActionProvider(context.secrets), {
-    providedCodeActionKinds: [vscode.CodeActionKind.QuickFix],
+    providedCodeActionKinds: [
+      vscode.CodeActionKind.QuickFix,
+      vscode.CodeActionKind.Source,
+      vscode.CodeActionKind.SourceFixAll,
+      vscode.CodeActionKind.SourceFixAll.append("codeSentinel"),
+    ],
   });
+  const fixAllCodeLens = vscode.languages.registerCodeLensProvider(SUPPORTED_SELECTOR, fixAllLenses);
   const jsdocActions = vscode.languages.registerCodeActionsProvider(SUPPORTED_SELECTOR, new JsdocCodeActionProvider(), {
     providedCodeActionKinds: [vscode.CodeActionKind.QuickFix, vscode.CodeActionKind.Source, vscode.CodeActionKind.Source.append("codeSentinel")],
   });
@@ -51,6 +58,8 @@ export function activate(context: vscode.ExtensionContext): void {
     tests,
     hover,
     codeLens,
+    fixAllLenses,
+    fixAllCodeLens,
     jsdocLenses,
     jsdocCodeLens,
     codeActions,
@@ -84,6 +93,9 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("codeSentinel.setApiKey", () => setApiKey(context)),
     vscode.commands.registerCommand("codeSentinel.clearApiKey", () => clearApiKey(context)),
     vscode.commands.registerCommand("codeSentinel.fixWithAi", (uri: string, diagnostic) => applyAiFix(context.secrets, output, uri, diagnostic)),
+    vscode.commands.registerCommand("codeSentinel.fixAll", (uri?: string) => fixAllInFile(uri)),
+    vscode.commands.registerCommand("codeSentinel.fixAllWithAi", (uri?: string) => fixAllWithAi(context.secrets, output, uri)),
+    vscode.commands.registerCommand("codeSentinel.showFileProblems", (uri?: string) => showFileProblems(context.secrets, output, uri)),
     vscode.commands.registerCommand("codeSentinel.generateJsDoc", (uri?: string, insertAt?: number) => generateJsDoc(context.secrets, uri, insertAt)),
   );
 
