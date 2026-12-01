@@ -18,7 +18,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const analysis = new AnalysisController(diagnostics, health);
   const lenses = new TestCodeLensProvider();
   const tests = new TestRunner(context, output, health, lenses);
-  const hover = vscode.languages.registerHoverProvider(SUPPORTED_SELECTOR, new SentinelHoverProvider(context.secrets));
+  const hover = vscode.languages.registerHoverProvider(SUPPORTED_SELECTOR, new SentinelHoverProvider(context.secrets, output));
   const codeLens = vscode.languages.registerCodeLensProvider(SUPPORTED_SELECTOR, lenses);
   const fixAllLenses = new FixAllCodeLensProvider();
   const jsdocLenses = new JsdocCodeLensProvider();
