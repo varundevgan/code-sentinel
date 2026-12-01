@@ -21,6 +21,9 @@ export interface SentinelConfig {
   jsdocEnabled: boolean;
   jsdocMode: "auto" | "manual" | "off";
   jsdocAutoDelayMs: number;
+  titleButtons: boolean;
+  statusItems: boolean;
+  topCodeLens: boolean;
   timeoutMs: number;
   maxCases: number;
   saveTests: boolean;
@@ -57,6 +60,9 @@ export function readConfig(): SentinelConfig {
     fixesAi: asBoolean(config.get("fixes.ai"), true),
     fixAll: asBoolean(config.get("fixes.fixAll"), true),
     ...readJsdoc(config),
+    titleButtons: asBoolean(config.get("actions.titleButtons"), true),
+    statusItems: asBoolean(config.get("actions.statusItems"), true),
+    topCodeLens: asBoolean(config.get("actions.topCodeLens"), true),
     timeoutMs: clampNumber(config.get("testing.timeoutMs"), 2000, 200, 30_000),
     maxCases: clampNumber(config.get("testing.maxCases"), 6, 1, 20),
     saveTests: asBoolean(config.get("testing.saveToFile"), true),

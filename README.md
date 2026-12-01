@@ -95,6 +95,7 @@ You can start it from any of these places:
 - The Source Action menu, and `editor.codeActionsOnSave` with `source.fixAll.codeSentinel`.
 - The command palette.
 - The shield in the status bar, or the **N problems — Fix all** CodeLens on the first line. Both open a list of every problem in the file. **Fix all** is the first item. Choosing a problem jumps to it.
+- The editor title bar button, and the **N fixable** status item next to the shield. Both run Fix all directly. They stay put when you scroll. Each one is hidden when the file has no Code Sentinel problems.
 
 `codeSentinel.fixes.fixAll` turns that off. Python warnings are listed, but they are not rewritten automatically. `examples/fix-all.js` is a short file made for this command.
 
@@ -113,6 +114,8 @@ Generated comments end with `@generated code-sentinel` and a hash. A handwritten
 Each function that still has no comment keeps an **Add JSDoc** CodeLens and lightbulb item. **Code Sentinel: Generate JSDoc for all functions** is still in the command palette and the Source Action menu. There is no top-of-file CodeLens for it.
 
 `codeSentinel.jsdoc.mode` is `auto` by default. `manual` keeps the lightbulb and the command, and does not write on idle. `off` turns JSDoc generation off. `examples/auto-jsdoc.js` has one handwritten function, which should stay untouched, and one function with no comment.
+
+The Fix all CodeLens on the first line still scrolls away. `codeSentinel.actions.topCodeLens` hides that lens. The title bar button and the **N fixable** status item stay. `codeSentinel.actions.titleButtons` and `codeSentinel.actions.statusItems` turn those off. The title button only appears for JavaScript, TypeScript, and Python files, and only when the file has Code Sentinel problems.
 
 ## Complexity warnings
 
@@ -173,7 +176,7 @@ If the request fails or the response is not usable JSON, Code Sentinel says so i
 
 Hovering a function name, or a call to one, can add a **What it does** summary from the same API. The summary is cached by a hash of the function body, so hovering the declaration and a call to that same function reuses one answer. A call whose body is not in the file, such as `Math.max`, is cached by the callee text instead.
 
-Without an API key, or when the request fails, the hover stays the current signature, JSDoc, and doc link. Turn the summary off with `codeSentinel.hover.explain` and leave the rest of hover on.
+The card waits up to 8 seconds. VS Code shows "Loading..." during that wait, then the same hover shows the summary. For a Gemini model, or the Gemini OpenAI-compatible URL, the request sets `reasoning_effort` to `none` and allows 1024 tokens, so thinking does not consume the budget before the summary is written. If the request fails or times out, the card keeps the JSDoc or the signature hint and adds `AI explanation unavailable: …`. That reason is also written to the Code Sentinel output channel. Without an API key, the hover stays the JSDoc or the signature hint. Turn the summary off with `codeSentinel.hover.explain` and leave the rest of hover on.
 
 Each case runs in a fresh `vm` context inside a child process. The parent kills the process when the time limit is hit, so `while (true) {}` cannot hang the editor. The context has the usual built-ins and a `require()` that throws. It is a guard against accidents, not a sandbox you should trust with hostile code.
 
@@ -216,6 +219,9 @@ test("inside the range", () => {
 | `codeSentinel.fixes.fixAll` | `true` | **Fix all** for the safe automatic fixes in the current file. |
 | `codeSentinel.jsdoc.mode` | `auto` | `auto` writes JSDoc after idle time. `manual` keeps Add JSDoc only. `off` disables it. |
 | `codeSentinel.jsdoc.autoDelayMs` | `5000` | How long a function must stay unchanged before automatic JSDoc runs. |
+| `codeSentinel.actions.titleButtons` | `true` | Title bar button for Fix all, only when the file has problems. |
+| `codeSentinel.actions.statusItems` | `true` | Status bar count, **N fixable**, hidden at zero. |
+| `codeSentinel.actions.topCodeLens` | `true` | The Fix all CodeLens on the first line. Per-function Add JSDoc stays either way. |
 | `codeSentinel.hover.enabled` | `true` | Hover cards. |
 | `codeSentinel.hover.explain` | `true` | Plain-English function summary when an API key is saved. Cached by function body. |
 | `codeSentinel.testing.enabled` | `true` | CodeLens and test commands. |

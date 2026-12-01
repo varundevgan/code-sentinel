@@ -102,7 +102,7 @@
         "command": "codeSentinel.fixAll",
         "title": "Fix all problems in file",
         "category": "Code Sentinel",
-        "icon": "$(wrench)"
+        "icon": "$(lightbulb-autofix)"
       },
       {
         "command": "codeSentinel.fixAllWithAi",
@@ -126,6 +126,13 @@
         {
           "command": "codeSentinel.runTestsAt",
           "when": "false"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "codeSentinel.fixAll",
+          "when": "config.codeSentinel.actions.titleButtons && codeSentinel.hasFixable && (resourceLangId == javascript || resourceLangId == typescript || resourceLangId == javascriptreact || resourceLangId == typescriptreact || resourceLangId == python)",
+          "group": "navigation@1"
         }
       ],
       "editor/context": [
@@ -214,6 +221,21 @@
           "minimum": 500,
           "maximum": 60000,
           "description": "How long a function must stay unchanged before automatic JSDoc inserts or updates its comment."
+        },
+        "codeSentinel.actions.titleButtons": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show Fix all in the editor title bar for JavaScript, TypeScript, and Python files, only when the file has Code Sentinel problems."
+        },
+        "codeSentinel.actions.statusItems": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a clickable Fix all count in the status bar, next to the Code Sentinel shield. Hidden when the count is zero."
+        },
+        "codeSentinel.actions.topCodeLens": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the Fix all CodeLens on the first line. Per-function Add JSDoc lenses stay on. Turn this off when the title bar or status bar is enough, because that lens scrolls away."
         },
         "codeSentinel.hover.enabled": {
           "type": "boolean",
