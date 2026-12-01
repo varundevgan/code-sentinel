@@ -202,10 +202,18 @@
           "default": true,
           "description": "Offer Fix all for the safe automatic fixes in the current file (===, await, unused names, and unreachable code)."
         },
-        "codeSentinel.jsdoc.enabled": {
-          "type": "boolean",
-          "default": true,
-          "description": "Offer Generate JSDoc for functions that do not already have a comment. Python functions get a docstring."
+        "codeSentinel.jsdoc.mode": {
+          "type": "string",
+          "enum": ["auto", "manual", "off"],
+          "default": "auto",
+          "description": "auto writes a JSDoc after you leave a function unchanged. manual keeps Add JSDoc on the lightbulb only. off turns JSDoc generation off. Handwritten comments are never replaced."
+        },
+        "codeSentinel.jsdoc.autoDelayMs": {
+          "type": "number",
+          "default": 5000,
+          "minimum": 500,
+          "maximum": 60000,
+          "description": "How long a function must stay unchanged before automatic JSDoc inserts or updates its comment."
         },
         "codeSentinel.hover.enabled": {
           "type": "boolean",
