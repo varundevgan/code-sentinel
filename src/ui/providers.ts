@@ -1,8 +1,17 @@
 import * as vscode from "vscode";
 import { AI_SECRET_KEY, readConfig } from "../config";
 import { isSupportedDocument, virtualFileName } from "../documents";
-import { ExplainCache, EXPLAIN_TIMEOUT_MS, composeExplanationHover, explainFunction, findExplainTarget, isHoverCancellation } from "../hover/explain";
-import { getHover, type HoverInfo } from "../hover/hover";
+import { ExplainCache, EXPLAIN_TIMEOUT_MS, explainFunction, findExplainTarget, findPythonExplainTarget, hashFunctionBody, type ExplainTarget } from "../hover/explain";
+import { getHover, SIGNATURE_HINT, type HoverInfo } from "../hover/hover";
+import {
+  HOVER_COMMANDS,
+  NO_API_KEY,
+  planAiView,
+  renderHoverTabs,
+  shouldRefreshHover,
+  type HoverAnchor,
+  type HoverTab,
+} from "../hover/tabs";
 import { errorMessage } from "../util";
 import { getPythonHover } from "../python/hover";
 import { collectPythonFunctions } from "../python/scan";
@@ -14,111 +23,134 @@ const SECRET_TIMEOUT_MS = 2_000;
 
 export class SentinelHoverProvider implements vscode.HoverProvider {
   private readonly explanations = new ExplainCache();
+  private readonly aiErrors = new Map<string, string>();
+  private readonly inflight = new Set<string>();
+  private tab: HoverTab | undefined;
+  private requestId = 0;
 
   constructor(
     private readonly secrets: Pick<vscode.SecretStorage, "get">,
     private readonly output?: Pick<vscode.OutputChannel, "appendLine">,
   ) {}
 
+  currentTab(): HoverTab {
+    return this.tab ?? readConfig().hoverDefaultTab;
+  }
+
+  async selectTab(tab: HoverTab, anchor: HoverAnchor): Promise<void> {
+    this.tab = tab;
+    await revealHover(anchor);
+  }
+
+  async retryAi(anchor: HoverAnchor): Promise<void> {
+    this.tab = "ai";
+    const editor = vscode.window.activeTextEditor;
+    if (editor && editor.document.uri.toString() === anchor.uri) {
+      const offset = editor.document.offsetAt(new vscode.Position(anchor.line, anchor.character));
+      const target = targetAt(editor.document, offset);
+      if (target) this.aiErrors.delete(hashFunctionBody(target.body));
+    }
+    await revealHover(anchor);
+  }
+
   async provideHover(document: vscode.TextDocument, position: vscode.Position, token: vscode.CancellationToken): Promise<vscode.Hover | undefined> {
     const config = readConfig();
     if (!config.hoverEnabled || !isSupportedDocument(document)) return undefined;
     if (token.isCancellationRequested) return undefined;
-    if (document.languageId === "python") {
-      if (!config.pythonHover) return undefined;
-      const info = getPythonHover(document.getText(), document.offsetAt(position));
-      if (!info) return undefined;
-      return toHover(document, info);
-    }
+    if (document.languageId === "python" && !config.pythonHover) return undefined;
+
     const source = document.getText();
-    const fileName = virtualFileName(document);
     const offset = document.offsetAt(position);
-    const base = getHover(source, fileName, offset, { strict: config.strict });
-    if (token.isCancellationRequested) return undefined;
-    if (!config.hoverExplain) return toHover(document, base);
-
-    let apiKey: string | undefined;
-    try {
-      apiKey = await withDeadline(Promise.resolve(this.secrets.get(AI_SECRET_KEY)), SECRET_TIMEOUT_MS, "Reading the saved API key timed out.", token);
-    } catch (error) {
-      if (token.isCancellationRequested || isHoverCancellation(error)) return undefined;
-      const reason = errorMessage(error);
-      this.output?.appendLine(`AI hover could not read the API key: ${reason}`);
-      return explanationHover(document, base, undefined, composeExplanationHover({ base: base?.markdown, error: reason }));
-    }
-    if (token.isCancellationRequested) return undefined;
-    if (!apiKey) return toHover(document, base);
-
-    const target = findExplainTarget(source, fileName, offset);
+    const base = document.languageId === "python" ? getPythonHover(source, offset) : getHover(source, virtualFileName(document), offset, { strict: config.strict });
+    const target = targetAt(document, offset);
     if (!target) return toHover(document, base);
-    if (!this.explanations.get(target.body)) this.output?.appendLine(`Generating explanation for ${target.name}...`);
-    const signal = cancellationSignal(token);
+
+    const at = document.positionAt(target.start);
+    const anchor: HoverAnchor = { uri: document.uri.toString(), line: at.line, character: at.character };
+    const tab = this.currentTab();
+    const hash = hashFunctionBody(target.body);
+    const view = planAiView({
+      tab,
+      explainEnabled: config.hoverExplain,
+      cached: this.explanations.get(target.body),
+      error: this.aiErrors.get(hash),
+    });
+    if (view.fetch) this.startAi(target, hash, anchor);
+    const explanation = base?.markdown?.trim() || SIGNATURE_HINT;
+    return trustedHover(document, target, renderHoverTabs({ tab, explanation, ai: view, anchor }));
+  }
+
+  private startAi(target: ExplainTarget, hash: string, anchor: HoverAnchor): void {
+    if (this.inflight.has(hash)) return;
+    this.inflight.add(hash);
+    const requestId = ++this.requestId;
+    void this.loadAi(target, hash, anchor, requestId).finally(() => this.inflight.delete(hash));
+  }
+
+  private async loadAi(target: ExplainTarget, hash: string, anchor: HoverAnchor, requestId: number): Promise<void> {
     try {
-      const summary = await explainFunction({
-        target,
-        settings: { apiKey, baseUrl: config.aiBaseUrl, model: config.aiModel },
-        cache: this.explanations,
-        signal: signal.controller.signal,
-        timeoutMs: EXPLAIN_TIMEOUT_MS,
-      });
-      if (token.isCancellationRequested) return undefined;
-      return explanationHover(document, base, target, composeExplanationHover({ base: base?.markdown, hintOnly: base?.hintOnly, summary }));
+      const apiKey = await readApiKey(this.secrets);
+      if (!apiKey) {
+        this.aiErrors.set(hash, NO_API_KEY);
+      } else {
+        this.output?.appendLine(`Generating explanation for ${target.name}...`);
+        const config = readConfig();
+        const summary = await explainFunction({
+          target,
+          settings: { apiKey, baseUrl: config.aiBaseUrl, model: config.aiModel },
+          cache: this.explanations,
+          timeoutMs: EXPLAIN_TIMEOUT_MS,
+        });
+        this.aiErrors.delete(hash);
+        void summary;
+      }
     } catch (error) {
-      if (token.isCancellationRequested || isHoverCancellation(error)) return undefined;
       const reason = errorMessage(error);
+      this.aiErrors.set(hash, reason);
       this.output?.appendLine(`AI explanation unavailable for ${target.name}: ${reason}`);
-      return explanationHover(document, base, target, composeExplanationHover({ base: base?.markdown, error: reason }));
-    } finally {
-      signal.dispose();
     }
+    if (!shouldRefreshHover({ requestId, latestId: this.requestId, tab: this.currentTab() })) return;
+    await revealHover(anchor);
   }
 }
 
-function explanationHover(document: vscode.TextDocument, base: HoverInfo | undefined, target: { start: number; length: number } | undefined, markdown: string): vscode.Hover | undefined {
-  if (!markdown) return toHover(document, base);
-  return toHover(document, {
-    markdown,
-    start: base?.start ?? target?.start ?? 0,
-    length: base?.length ?? target?.length ?? 1,
-  });
+function targetAt(document: vscode.TextDocument, offset: number): ExplainTarget | undefined {
+  const source = document.getText();
+  return document.languageId === "python" ? findPythonExplainTarget(source, offset) : findExplainTarget(source, virtualFileName(document), offset);
 }
 
-function cancellationSignal(token: vscode.CancellationToken): { controller: AbortController; dispose: () => void } {
-  const controller = new AbortController();
-  if (token.isCancellationRequested) controller.abort();
-  const subscription = token.onCancellationRequested(() => controller.abort());
-  return { controller, dispose: () => subscription.dispose() };
+function trustedHover(document: vscode.TextDocument, target: ExplainTarget, markdownText: string): vscode.Hover {
+  const start = document.positionAt(target.start);
+  const end = document.positionAt(target.start + target.length);
+  const markdown = new vscode.MarkdownString(markdownText, true);
+  markdown.isTrusted = { enabledCommands: [...HOVER_COMMANDS] };
+  return new vscode.Hover(markdown, new vscode.Range(start, end));
 }
 
-function withDeadline<T>(work: Promise<T>, timeoutMs: number, message: string, token: vscode.CancellationToken): Promise<T> {
+async function readApiKey(secrets: Pick<vscode.SecretStorage, "get">): Promise<string | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let subscription: vscode.Disposable | undefined;
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+  const deadline = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), SECRET_TIMEOUT_MS);
   });
-  const cancelled = new Promise<never>((_, reject) => {
-    if (token.isCancellationRequested) reject(new Error("Hover was cancelled."));
-    else subscription = token.onCancellationRequested(() => reject(new Error("Hover was cancelled.")));
-  });
-  void work.then(
-    () => undefined,
+  const read = Promise.resolve(secrets.get(AI_SECRET_KEY)).then(
+    (value) => value,
     () => undefined,
   );
-  void deadline.then(
-    () => undefined,
-    () => undefined,
-  );
-  void cancelled.then(
-    () => undefined,
-    () => undefined,
-  );
-  return Promise.race([work, deadline, cancelled]).finally(() => {
-    clearTimeout(timer);
-    subscription?.dispose();
-  });
+  const value = await Promise.race([read, deadline]);
+  clearTimeout(timer);
+  return value?.trim() || undefined;
 }
 
-function toHover(document: vscode.TextDocument, info: HoverInfo | undefined): vscode.Hover | undefined {
+async function revealHover(anchor: HoverAnchor): Promise<void> {
+  const editor = vscode.window.activeTextEditor;
+  if (!editor || editor.document.uri.toString() !== anchor.uri) return;
+  if (!editor.selection.isEmpty) return;
+  const position = new vscode.Position(anchor.line, anchor.character);
+  editor.selection = new vscode.Selection(position, position);
+  await vscode.commands.executeCommand("editor.action.showHover");
+}
+
+function toHover(document: vscode.TextDocument, info: HoverInfo | { markdown: string; start: number; length: number } | undefined): vscode.Hover | undefined {
   if (!info) return undefined;
   const start = document.positionAt(info.start);
   const end = document.positionAt(info.start + info.length);

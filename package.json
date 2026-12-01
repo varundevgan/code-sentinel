@@ -119,12 +119,30 @@
         "title": "Generate JSDoc for all functions",
         "category": "Code Sentinel",
         "icon": "$(book)"
+      },
+      {
+        "command": "codeSentinel.hover.selectTab",
+        "title": "Show a hover tab",
+        "category": "Code Sentinel"
+      },
+      {
+        "command": "codeSentinel.hover.retryAi",
+        "title": "Retry the AI hover explanation",
+        "category": "Code Sentinel"
       }
     ],
     "menus": {
       "commandPalette": [
         {
           "command": "codeSentinel.runTestsAt",
+          "when": "false"
+        },
+        {
+          "command": "codeSentinel.hover.selectTab",
+          "when": "false"
+        },
+        {
+          "command": "codeSentinel.hover.retryAi",
           "when": "false"
         }
       ],
@@ -245,7 +263,13 @@
         "codeSentinel.hover.explain": {
           "type": "boolean",
           "default": true,
-          "description": "When an AI API key is saved, add a plain-English summary of the function under the cursor. Results are cached by the function body. Without a key, hover stays on JSDoc and the signature."
+          "description": "Allow the AI Explanation hover tab. The request runs only when that tab is selected. Results are cached by the function text."
+        },
+        "codeSentinel.hover.defaultTab": {
+          "type": "string",
+          "enum": ["explanation", "ai"],
+          "default": "explanation",
+          "description": "Which hover tab is selected when you have not picked one during this session. explanation shows JSDoc or docs. ai asks the model."
         },
         "codeSentinel.testing.enabled": {
           "type": "boolean",

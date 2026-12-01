@@ -174,9 +174,11 @@ If the request fails or the response is not usable JSON, Code Sentinel says so i
 
 ### Explain on hover
 
-Hovering a function name, or a call to one, can add a **What it does** summary from the same API. The summary is cached by a hash of the function body, so hovering the declaration and a call to that same function reuses one answer. A call whose body is not in the file, such as `Math.max`, is cached by the callee text instead.
+Hovering a function, in JavaScript, TypeScript, or Python, shows two links at the top of the card: **Explanation** and **AI Explanation**. VS Code hovers cannot hold a real tab control, so each link is a command. Clicking one closes the card and opens it again on that choice. The choice is remembered for the rest of the session. `codeSentinel.hover.defaultTab` picks the first one (`explanation` by default).
 
-The card waits up to 8 seconds. VS Code shows "Loading..." during that wait, then the same hover shows the summary. For a Gemini model, or the Gemini OpenAI-compatible URL, the request sets `reasoning_effort` to `none` and allows 1024 tokens, so thinking does not consume the budget before the summary is written. If the request fails or times out, the card keeps the JSDoc or the signature hint and adds `AI explanation unavailable: …`. That reason is also written to the Code Sentinel output channel. Without an API key, the hover stays the JSDoc or the signature hint. Turn the summary off with `codeSentinel.hover.explain` and leave the rest of hover on.
+**Explanation** is the JSDoc or docstring, the builtin or package docs, and the signature hint when there is no comment. The signature is not repeated when the editor already shows it.
+
+**AI Explanation** asks the model for a plain-English summary, including functions that already have JSDoc. The request starts only when this tab is the one on screen, so the other tab does not spend tokens. The summary is cached by a hash of the function text. The card shows `Loading...` immediately, then closes and reopens with the summary when it arrives. A failure or an 8 second timeout shows a short error and a **Retry** link, and the details go to the Code Sentinel output channel. With no API key, the tab tells you to run **Code Sentinel: Set AI API Key**. For a Gemini model, or the Gemini OpenAI-compatible URL, the request sets `reasoning_effort` to `none` so thinking does not use up the token budget. Turn the AI tab's request off with `codeSentinel.hover.explain`.
 
 Each case runs in a fresh `vm` context inside a child process. The parent kills the process when the time limit is hit, so `while (true) {}` cannot hang the editor. The context has the usual built-ins and a `require()` that throws. It is a guard against accidents, not a sandbox you should trust with hostile code.
 
@@ -223,7 +225,8 @@ test("inside the range", () => {
 | `codeSentinel.actions.statusItems` | `true` | Status bar count, **N fixable**, hidden at zero. |
 | `codeSentinel.actions.topCodeLens` | `true` | The Fix all CodeLens on the first line. Per-function Add JSDoc stays either way. |
 | `codeSentinel.hover.enabled` | `true` | Hover cards. |
-| `codeSentinel.hover.explain` | `true` | Plain-English function summary when an API key is saved. Cached by function body. |
+| `codeSentinel.hover.explain` | `true` | Allow the **AI Explanation** hover tab. The request runs only when that tab is selected. |
+| `codeSentinel.hover.defaultTab` | `explanation` | First hover tab this session: `explanation` or `ai`. |
 | `codeSentinel.testing.enabled` | `true` | CodeLens and test commands. |
 | `codeSentinel.testing.timeoutMs` | `2000` | Per-case time limit. |
 | `codeSentinel.testing.maxCases` | `6` | Generated cases. `@example` cases are extra. |

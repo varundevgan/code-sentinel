@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import * as ts from "typescript";
+import { collectPythonFunctions } from "../python/scan";
 import type { AiSettings } from "../testgen/ai";
 import { errorMessage } from "../util";
 
@@ -49,6 +50,29 @@ export class ExplainCache {
   set(body: string, summary: string): void {
     this.values.set(hashFunctionBody(body), summary);
   }
+}
+
+export function findPythonExplainTarget(source: string, offset: number): ExplainTarget | undefined {
+  const functions = collectPythonFunctions(source);
+  const declared = functions.find((fn) => offset >= fn.nameStart && offset < fn.nameStart + fn.name.length);
+  if (declared) {
+    return { name: declared.name, body: declared.source, hasBody: true, start: declared.nameStart, length: declared.name.length };
+  }
+  const word = readWord(source, offset);
+  if (!word || !/^\s*\(/.test(source.slice(word.end))) return undefined;
+  const called = functions.find((fn) => fn.name === word.text);
+  if (called) return { name: called.name, body: called.source, hasBody: true, start: word.start, length: word.text.length };
+  return { name: word.text, body: word.text, hasBody: false, start: word.start, length: word.text.length };
+}
+
+function readWord(source: string, offset: number): { text: string; start: number; end: number } | undefined {
+  if (offset < 0 || offset > source.length) return undefined;
+  let start = offset;
+  let end = offset;
+  while (start > 0 && /[A-Za-z0-9_]/.test(source[start - 1] ?? "")) start -= 1;
+  while (end < source.length && /[A-Za-z0-9_]/.test(source[end] ?? "")) end += 1;
+  if (end === start || !/[A-Za-z_]/.test(source[start] ?? "")) return undefined;
+  return { text: source.slice(start, end), start, end };
 }
 
 export function findExplainTarget(source: string, fileName: string, offset: number): ExplainTarget | undefined {

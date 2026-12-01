@@ -6,6 +6,7 @@ export interface SentinelConfig {
   analysisEnabled: boolean;
   hoverEnabled: boolean;
   hoverExplain: boolean;
+  hoverDefaultTab: "explanation" | "ai";
   testingEnabled: boolean;
   statusBarEnabled: boolean;
   debounceMs: number;
@@ -47,6 +48,7 @@ export function readConfig(): SentinelConfig {
     analysisEnabled: asBoolean(config.get("analysis.enabled"), true),
     hoverEnabled: asBoolean(config.get("hover.enabled"), true),
     hoverExplain: asBoolean(config.get("hover.explain"), true),
+    hoverDefaultTab: config.get("hover.defaultTab") === "ai" ? "ai" : "explanation",
     testingEnabled: asBoolean(config.get("testing.enabled"), true),
     statusBarEnabled: asBoolean(config.get("statusBar.enabled"), true),
     debounceMs: clampNumber(config.get("analysis.debounceMs"), 400, 50, 5000),

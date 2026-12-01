@@ -7,6 +7,7 @@ import { HealthModel, StatusBarController } from "./ui/health";
 import { applyAiFix, fixAllInFile, fixAllWithAi, FixAllCodeLensProvider, SentinelCodeActionProvider, showFileProblems } from "./ui/codeActions";
 import { JsdocAutoController } from "./ui/jsdocAuto";
 import { generateJsDoc, JsdocCodeActionProvider, JsdocCodeLensProvider } from "./ui/jsdoc";
+import { readAnchor } from "./hover/tabs";
 import { SentinelHoverProvider, TestCodeLensProvider } from "./ui/providers";
 import { TestRunner } from "./ui/testRunner";
 
@@ -19,7 +20,8 @@ export function activate(context: vscode.ExtensionContext): void {
   const analysis = new AnalysisController(diagnostics, health);
   const lenses = new TestCodeLensProvider();
   const tests = new TestRunner(context, output, health, lenses);
-  const hover = vscode.languages.registerHoverProvider(SUPPORTED_SELECTOR, new SentinelHoverProvider(context.secrets, output));
+  const hoverProvider = new SentinelHoverProvider(context.secrets, output);
+  const hover = vscode.languages.registerHoverProvider(SUPPORTED_SELECTOR, hoverProvider);
   const codeLens = vscode.languages.registerCodeLensProvider(SUPPORTED_SELECTOR, lenses);
   const fixAllLenses = new FixAllCodeLensProvider();
   const jsdocLenses = new JsdocCodeLensProvider();
@@ -103,6 +105,16 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("codeSentinel.fixAllWithAi", (uri?: string) => fixAllWithAi(context.secrets, output, uri)),
     vscode.commands.registerCommand("codeSentinel.showFileProblems", (uri?: string) => showFileProblems(context.secrets, output, uri)),
     vscode.commands.registerCommand("codeSentinel.generateJsDoc", (uri?: string, insertAt?: number) => generateJsDoc(context.secrets, uri, insertAt)),
+    vscode.commands.registerCommand("codeSentinel.hover.selectTab", (argument: unknown) => {
+      const anchor = readAnchor(argument);
+      if (!anchor?.tab) return;
+      return hoverProvider.selectTab(anchor.tab, anchor);
+    }),
+    vscode.commands.registerCommand("codeSentinel.hover.retryAi", (argument: unknown) => {
+      const anchor = readAnchor(argument);
+      if (!anchor) return;
+      return hoverProvider.retryAi(anchor);
+    }),
   );
 
   for (const document of vscode.workspace.textDocuments) analysis.schedule(document);
