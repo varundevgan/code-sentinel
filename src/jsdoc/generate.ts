@@ -25,6 +25,10 @@ export interface DocTarget {
   throws: boolean;
   /** Short source sent to the AI. */
   source: string;
+  /** End offset of the function, so automatic docs can avoid the cursor. */
+  end: number;
+  /** A `/** *\/` comment or Python docstring already attached to the function. */
+  comment?: { start: number; end: number; text: string };
   kind: "javascript" | "python";
 }
 
@@ -51,6 +55,12 @@ export function summaryFromName(name: string): string {
 }
 
 export function findJsDocTargets(source: string, fileName: string): DocTarget[] {
+  return findTrackedDocTargets(source, fileName).filter((target) => !target.comment);
+}
+
+/** Every documentable function, including ones that already have a comment. */
+export function findTrackedDocTargets(source: string, fileName: string): DocTarget[] {
+  if (fileName.endsWith(".py")) return collectPython(source, true);
   try {
     return withService(source, fileName, {}, ({ sourceFile, checker }) => collectJavaScript(sourceFile, checker));
   } catch {
@@ -59,9 +69,14 @@ export function findJsDocTargets(source: string, fileName: string): DocTarget[] 
 }
 
 export function findPythonDocTargets(source: string): DocTarget[] {
+  return collectPython(source, false);
+}
+
+function collectPython(source: string, documented: boolean): DocTarget[] {
   const targets: DocTarget[] = [];
   for (const fn of collectPythonFunctions(source)) {
-    if (fn.docstring) continue;
+    const comment = pythonDocstring(source, fn.start, fn.end, fn.docstring);
+    if (fn.docstring && !documented) continue;
     const lineBreak = source.indexOf("\n", fn.start);
     const firstLine = source.slice(fn.start, lineBreak === -1 ? source.length : lineBreak);
     const colon = firstLine.lastIndexOf(":");
@@ -80,10 +95,23 @@ export function findPythonDocTargets(source: string): DocTarget[] {
       isAsync: fn.async,
       throws: /\braise\b/.test(fn.source),
       source: fn.source.slice(0, 1500),
+      end: fn.end,
+      comment,
       kind: "python",
     });
   }
   return targets;
+}
+
+function pythonDocstring(source: string, start: number, end: number, docstring: string): { start: number; end: number; text: string } | undefined {
+  if (!docstring) return undefined;
+  const body = source.indexOf("\n", start);
+  if (body < 0) return undefined;
+  const region = source.slice(body + 1, end);
+  const match = /[ \t]*("""|''')[\s\S]*?\1/.exec(region);
+  if (!match) return undefined;
+  const commentStart = body + 1 + match.index;
+  return { start: commentStart, end: commentStart + match[0].length, text: match[0] };
 }
 
 export function renderDoc(target: DocTarget, description?: DocDescription): string {
@@ -162,8 +190,7 @@ function collectJavaScript(sourceFile: ts.SourceFile, checker: ts.TypeChecker): 
   const visit = (node: ts.Node): void => {
     if (isDocumentable(node)) {
       const owner = commentOwner(node);
-      const start = owner.getStart(sourceFile);
-      if (!precedingJsDoc(text, start)) targets.push(buildJavaScript(sourceFile, checker, node, owner, text));
+      targets.push(buildJavaScript(sourceFile, checker, node, owner, text));
     }
     ts.forEachChild(node, visit);
   };
@@ -186,6 +213,8 @@ function buildJavaScript(sourceFile: ts.SourceFile, checker: ts.TypeChecker, nod
     isAsync: isAsync(signature),
     throws: throwsIn(signature),
     source: node.getText(sourceFile).slice(0, 1500),
+    end: owner.getEnd(),
+    comment: precedingJsDoc(text, start),
     kind: "javascript",
   };
 }
@@ -416,14 +445,18 @@ function functionName(sourceFile: ts.SourceFile, node: ts.Node): string {
   return "default";
 }
 
-function precedingJsDoc(text: string, nodeStart: number): boolean {
+function precedingJsDoc(text: string, nodeStart: number): { start: number; end: number; text: string } | undefined {
   let end = nodeStart;
   while (end > 0 && /\s/.test(text[end - 1] ?? "")) end -= 1;
-  if (!text.slice(0, end).endsWith("*/")) return false;
+  if (!text.slice(0, end).endsWith("*/")) return undefined;
   const open = text.lastIndexOf("/**", end);
-  if (open < 0) return false;
+  if (open < 0) return undefined;
   const comment = text.slice(open, end);
-  return comment.startsWith("/**") && comment.endsWith("*/") && !comment.slice(3, -2).includes("*/");
+  if (!comment.startsWith("/**") || !comment.endsWith("*/") || comment.slice(3, -2).includes("*/")) return undefined;
+  let close = end;
+  if (text[close] === "\r") close += 1;
+  if (text[close] === "\n") close += 1;
+  return { start: open, end: close, text: comment };
 }
 
 function isFunctionLike(node: ts.Node): boolean {

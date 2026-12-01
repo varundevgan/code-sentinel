@@ -5,6 +5,7 @@ import { AnalysisController } from "./ui/analysis";
 import { FileActionsController } from "./ui/fileActions";
 import { HealthModel, StatusBarController } from "./ui/health";
 import { applyAiFix, fixAllInFile, fixAllWithAi, FixAllCodeLensProvider, SentinelCodeActionProvider, showFileProblems } from "./ui/codeActions";
+import { JsdocAutoController } from "./ui/jsdocAuto";
 import { generateJsDoc, JsdocCodeActionProvider, JsdocCodeLensProvider } from "./ui/jsdoc";
 import { SentinelHoverProvider, TestCodeLensProvider } from "./ui/providers";
 import { TestRunner } from "./ui/testRunner";
@@ -22,6 +23,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const codeLens = vscode.languages.registerCodeLensProvider(SUPPORTED_SELECTOR, lenses);
   const fixAllLenses = new FixAllCodeLensProvider();
   const jsdocLenses = new JsdocCodeLensProvider();
+  const jsdocAuto = new JsdocAutoController(context.secrets, output);
   const codeActions = vscode.languages.registerCodeActionsProvider(SUPPORTED_SELECTOR, new SentinelCodeActionProvider(context.secrets), {
     providedCodeActionKinds: [
       vscode.CodeActionKind.QuickFix,
@@ -65,6 +67,7 @@ export function activate(context: vscode.ExtensionContext): void {
     fixAllCodeLens,
     jsdocLenses,
     jsdocCodeLens,
+    jsdocAuto,
     codeActions,
     jsdocActions,
     vscode.workspace.onDidOpenTextDocument((document) => analysis.schedule(document)),

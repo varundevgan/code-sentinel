@@ -19,6 +19,8 @@ export interface SentinelConfig {
   fixesAi: boolean;
   fixAll: boolean;
   jsdocEnabled: boolean;
+  jsdocMode: "auto" | "manual" | "off";
+  jsdocAutoDelayMs: number;
   titleButtons: boolean;
   statusItems: boolean;
   topCodeLens: boolean;
@@ -57,7 +59,7 @@ export function readConfig(): SentinelConfig {
     fixesEnabled: asBoolean(config.get("fixes.enabled"), true),
     fixesAi: asBoolean(config.get("fixes.ai"), true),
     fixAll: asBoolean(config.get("fixes.fixAll"), true),
-    jsdocEnabled: asBoolean(config.get("jsdoc.enabled"), true),
+    ...readJsdoc(config),
     titleButtons: asBoolean(config.get("actions.titleButtons"), true),
     statusItems: asBoolean(config.get("actions.statusItems"), true),
     topCodeLens: asBoolean(config.get("actions.topCodeLens"), true),
@@ -80,3 +82,14 @@ export function readConfig(): SentinelConfig {
 }
 
 export const AI_SECRET_KEY = "codeSentinel.ai.apiKey";
+
+function readJsdoc(config: vscode.WorkspaceConfiguration): { jsdocEnabled: boolean; jsdocMode: "auto" | "manual" | "off"; jsdocAutoDelayMs: number } {
+  const requested = config.get("jsdoc.mode");
+  let jsdocMode: "auto" | "manual" | "off" = requested === "manual" || requested === "off" || requested === "auto" ? requested : "auto";
+  if (config.get("jsdoc.enabled") === false) jsdocMode = "off";
+  return {
+    jsdocMode,
+    jsdocEnabled: jsdocMode !== "off",
+    jsdocAutoDelayMs: clampNumber(config.get("jsdoc.autoDelayMs"), 5000, 500, 60_000),
+  };
+}

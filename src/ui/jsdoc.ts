@@ -31,16 +31,6 @@ export class JsdocCodeLensProvider implements vscode.CodeLensProvider, vscode.Di
     if (targets.length === 0) return [];
     const noun = document.languageId === "python" ? "docstring" : "JSDoc";
     const lenses: vscode.CodeLens[] = [];
-    if (readConfig().topCodeLens) {
-      lenses.push(
-        new vscode.CodeLens(new vscode.Range(0, 0, 0, 0), {
-          title: `$(book) Generate ${noun} for ${targets.length} function${targets.length === 1 ? "" : "s"}`,
-          command: "codeSentinel.generateJsDoc",
-          arguments: [document.uri.toString()],
-          tooltip: "Write a comment above every function that does not have one",
-        }),
-      );
-    }
     for (const target of targets) {
       const line = Math.min(target.line, Math.max(0, document.lineCount - 1));
       lenses.push(
@@ -97,7 +87,7 @@ export class JsdocCodeActionProvider implements vscode.CodeActionProvider {
 
 export async function generateJsDoc(secrets: vscode.SecretStorage, uriString?: string, insertAt?: number): Promise<void> {
   if (!readConfig().jsdocEnabled) {
-    void vscode.window.showInformationMessage("Code Sentinel JSDoc generation is turned off. Enable codeSentinel.jsdoc.enabled.");
+    void vscode.window.showInformationMessage("Code Sentinel JSDoc is turned off. Set codeSentinel.jsdoc.mode to auto or manual.");
     return;
   }
   const document = await resolveDocument(uriString);

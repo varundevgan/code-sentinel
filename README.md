@@ -103,15 +103,19 @@ You can start it from any of these places:
 
 ## Generate JSDoc
 
-The first line of a JavaScript or TypeScript file shows **Generate JSDoc for N functions** when some functions have no `/** */` comment. The same command is in the command palette and the Source Action menu. Each undocumented function also has an **Add JSDoc** CodeLens and lightbulb item.
+Leave a function alone for about five seconds (`codeSentinel.jsdoc.autoDelayMs`) and Code Sentinel writes a comment above it. Change the function later, pause again, and the comment is updated. The edit is one undo step, so Undo removes the comment Code Sentinel just wrote.
 
-Without an API key, the comment is a template: a sentence made from the function name (`classify` becomes `Classify.`), `@param` for each parameter, `@returns`, plus `@async` and `@throws` when they apply. Types come from a TypeScript annotation, a default value, or how the parameter is used. With an API key, Code Sentinel asks the model for a one-line description and short parameter and return notes, a few functions at a time. A batch that is not usable JSON falls back to the template. Every comment is inserted in one edit, so Undo removes them together.
+A comment is added only when the function has no syntax error, the cursor is not inside it, and you are not still typing. Callbacks such as `items.map(x => x)` are skipped, and files over 200 KB are skipped. Opening a file does not document every function; a function has to change first.
 
-Functions that already have a `/** */` comment are skipped. A Python file gets the same action for functions that have no docstring. A one-line `def f(): return 1` is left alone, because there is no indented body to put the docstring in.
+Without an API key, the comment is a template: a sentence from the name (`classify` becomes `Classify.`), `@param` for each parameter, `@returns`, plus `@async` and `@throws` when they apply. With an API key, the model writes the sentence. Results are cached by the function body, and one function is sent at a time. If the request fails, the template is used. A later edit that only adds or removes a parameter keeps the sentences you already have and updates the `@param` list. A change to the function body asks the model for a new sentence when a key is saved.
 
-`examples/needs-jsdoc.js` is a file with nothing documented yet. Turn the action off with `codeSentinel.jsdoc.enabled`.
+Generated comments end with `@generated code-sentinel` and a hash. A handwritten `/** */` comment is never replaced. If you edit a generated comment, the hash no longer matches and Code Sentinel leaves it alone. Python functions get the same treatment, with the tag inside the docstring. A one-line `def f(): return 1` is skipped.
 
-The top-of-file CodeLens scrolls away with the first line. `codeSentinel.actions.topCodeLens` hides that lens and leaves the per-function **Add JSDoc** lens. `codeSentinel.actions.titleButtons` and `codeSentinel.actions.statusItems` turn the Fix all title button and the status count off. The title button only appears for JavaScript, TypeScript, and Python files, and only when the file has Code Sentinel problems.
+Each function that still has no comment keeps an **Add JSDoc** CodeLens and lightbulb item. **Code Sentinel: Generate JSDoc for all functions** is still in the command palette and the Source Action menu. There is no top-of-file CodeLens for it.
+
+`codeSentinel.jsdoc.mode` is `auto` by default. `manual` keeps the lightbulb and the command, and does not write on idle. `off` turns JSDoc generation off. `examples/auto-jsdoc.js` has one handwritten function, which should stay untouched, and one function with no comment.
+
+The Fix all CodeLens on the first line still scrolls away. `codeSentinel.actions.topCodeLens` hides that lens. The title bar button and the **N fixable** status item stay. `codeSentinel.actions.titleButtons` and `codeSentinel.actions.statusItems` turn those off. The title button only appears for JavaScript, TypeScript, and Python files, and only when the file has Code Sentinel problems.
 
 ## Complexity warnings
 
@@ -213,10 +217,11 @@ test("inside the range", () => {
 | `codeSentinel.fixes.enabled` | `true` | Quick fixes for `===`, `await`, unused names, and unreachable code. |
 | `codeSentinel.fixes.ai` | `true` | **Fix with AI** when an API key is saved. The edit can be undone. |
 | `codeSentinel.fixes.fixAll` | `true` | **Fix all** for the safe automatic fixes in the current file. |
-| `codeSentinel.jsdoc.enabled` | `true` | **Generate JSDoc** for functions that have no comment. |
+| `codeSentinel.jsdoc.mode` | `auto` | `auto` writes JSDoc after idle time. `manual` keeps Add JSDoc only. `off` disables it. |
+| `codeSentinel.jsdoc.autoDelayMs` | `5000` | How long a function must stay unchanged before automatic JSDoc runs. |
 | `codeSentinel.actions.titleButtons` | `true` | Title bar button for Fix all, only when the file has problems. |
 | `codeSentinel.actions.statusItems` | `true` | Status bar count, **N fixable**, hidden at zero. |
-| `codeSentinel.actions.topCodeLens` | `true` | Top-of-file CodeLens. Per-function Add JSDoc stays either way. |
+| `codeSentinel.actions.topCodeLens` | `true` | The Fix all CodeLens on the first line. Per-function Add JSDoc stays either way. |
 | `codeSentinel.hover.enabled` | `true` | Hover cards. |
 | `codeSentinel.hover.explain` | `true` | Plain-English function summary when an API key is saved. Cached by function body. |
 | `codeSentinel.testing.enabled` | `true` | CodeLens and test commands. |
