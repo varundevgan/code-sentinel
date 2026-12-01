@@ -1,22 +1,29 @@
 import * as vscode from "vscode";
 import { AI_SECRET_KEY, readConfig } from "../config";
 import { isSupportedDocument, virtualFileName } from "../documents";
-import { ExplainCache, explainFunction, findExplainTarget } from "../hover/explain";
+import { ExplainCache, EXPLAIN_TIMEOUT_MS, composeExplanationHover, explainFunction, findExplainTarget, isHoverCancellation } from "../hover/explain";
 import { getHover, type HoverInfo } from "../hover/hover";
+import { errorMessage } from "../util";
 import { getPythonHover } from "../python/hover";
 import { collectPythonFunctions } from "../python/scan";
 import { functionByStart, prepareFile } from "../testgen/extract";
 import type { FunctionTarget } from "../types";
 import type { PyFunction } from "../python/scan";
 
+const SECRET_TIMEOUT_MS = 2_000;
+
 export class SentinelHoverProvider implements vscode.HoverProvider {
   private readonly explanations = new ExplainCache();
 
-  constructor(private readonly secrets: Pick<vscode.SecretStorage, "get">) {}
+  constructor(
+    private readonly secrets: Pick<vscode.SecretStorage, "get">,
+    private readonly output?: Pick<vscode.OutputChannel, "appendLine">,
+  ) {}
 
-  async provideHover(document: vscode.TextDocument, position: vscode.Position): Promise<vscode.Hover | undefined> {
+  async provideHover(document: vscode.TextDocument, position: vscode.Position, token: vscode.CancellationToken): Promise<vscode.Hover | undefined> {
     const config = readConfig();
     if (!config.hoverEnabled || !isSupportedDocument(document)) return undefined;
+    if (token.isCancellationRequested) return undefined;
     if (document.languageId === "python") {
       if (!config.pythonHover) return undefined;
       const info = getPythonHover(document.getText(), document.offsetAt(position));
@@ -27,35 +34,88 @@ export class SentinelHoverProvider implements vscode.HoverProvider {
     const fileName = virtualFileName(document);
     const offset = document.offsetAt(position);
     const base = getHover(source, fileName, offset, { strict: config.strict });
+    if (token.isCancellationRequested) return undefined;
     if (!config.hoverExplain) return toHover(document, base);
 
     let apiKey: string | undefined;
     try {
-      apiKey = await this.secrets.get(AI_SECRET_KEY);
-    } catch {
-      apiKey = undefined;
+      apiKey = await withDeadline(Promise.resolve(this.secrets.get(AI_SECRET_KEY)), SECRET_TIMEOUT_MS, "Reading the saved API key timed out.", token);
+    } catch (error) {
+      if (token.isCancellationRequested || isHoverCancellation(error)) return undefined;
+      const reason = errorMessage(error);
+      this.output?.appendLine(`AI hover could not read the API key: ${reason}`);
+      return explanationHover(document, base, undefined, composeExplanationHover({ base: base?.markdown, error: reason }));
     }
+    if (token.isCancellationRequested) return undefined;
     if (!apiKey) return toHover(document, base);
 
     const target = findExplainTarget(source, fileName, offset);
     if (!target) return toHover(document, base);
+    if (!this.explanations.get(target.body)) this.output?.appendLine(`Generating explanation for ${target.name}...`);
+    const signal = cancellationSignal(token);
     try {
       const summary = await explainFunction({
         target,
         settings: { apiKey, baseUrl: config.aiBaseUrl, model: config.aiModel },
         cache: this.explanations,
+        signal: signal.controller.signal,
+        timeoutMs: EXPLAIN_TIMEOUT_MS,
       });
-      const extra = base && !base.hintOnly ? base.markdown : "";
-      const markdown = [`**What it does**`, "", summary, extra].filter(Boolean).join("\n\n");
-      return toHover(document, {
-        markdown,
-        start: base?.start ?? target.start,
-        length: base?.length ?? target.length,
-      });
-    } catch {
-      return toHover(document, base);
+      if (token.isCancellationRequested) return undefined;
+      return explanationHover(document, base, target, composeExplanationHover({ base: base?.markdown, hintOnly: base?.hintOnly, summary }));
+    } catch (error) {
+      if (token.isCancellationRequested || isHoverCancellation(error)) return undefined;
+      const reason = errorMessage(error);
+      this.output?.appendLine(`AI explanation unavailable for ${target.name}: ${reason}`);
+      return explanationHover(document, base, target, composeExplanationHover({ base: base?.markdown, error: reason }));
+    } finally {
+      signal.dispose();
     }
   }
+}
+
+function explanationHover(document: vscode.TextDocument, base: HoverInfo | undefined, target: { start: number; length: number } | undefined, markdown: string): vscode.Hover | undefined {
+  if (!markdown) return toHover(document, base);
+  return toHover(document, {
+    markdown,
+    start: base?.start ?? target?.start ?? 0,
+    length: base?.length ?? target?.length ?? 1,
+  });
+}
+
+function cancellationSignal(token: vscode.CancellationToken): { controller: AbortController; dispose: () => void } {
+  const controller = new AbortController();
+  if (token.isCancellationRequested) controller.abort();
+  const subscription = token.onCancellationRequested(() => controller.abort());
+  return { controller, dispose: () => subscription.dispose() };
+}
+
+function withDeadline<T>(work: Promise<T>, timeoutMs: number, message: string, token: vscode.CancellationToken): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let subscription: vscode.Disposable | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+  });
+  const cancelled = new Promise<never>((_, reject) => {
+    if (token.isCancellationRequested) reject(new Error("Hover was cancelled."));
+    else subscription = token.onCancellationRequested(() => reject(new Error("Hover was cancelled.")));
+  });
+  void work.then(
+    () => undefined,
+    () => undefined,
+  );
+  void deadline.then(
+    () => undefined,
+    () => undefined,
+  );
+  void cancelled.then(
+    () => undefined,
+    () => undefined,
+  );
+  return Promise.race([work, deadline, cancelled]).finally(() => {
+    clearTimeout(timer);
+    subscription?.dispose();
+  });
 }
 
 function toHover(document: vscode.TextDocument, info: HoverInfo | undefined): vscode.Hover | undefined {

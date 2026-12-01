@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ExplainCache, explainFunction, findExplainTarget, hashFunctionBody, parseExplanation } from "../src/hover/explain";
+import { ExplainCache, composeExplanationHover, explainFunction, findExplainTarget, hashFunctionBody, parseExplanation } from "../src/hover/explain";
 
 const source = `function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
@@ -62,5 +62,135 @@ describe("AI explain", () => {
     assert.equal(parseExplanation('```json\n{"summary":"Adds the numbers."}\n```'), "Adds the numbers.");
     assert.throws(() => parseExplanation('{"summary":"  "}'), /missing a summary/);
     assert.throws(() => parseExplanation('{"summary":"key is super-secret-key"}', "super-secret-key"), /API key/);
+  });
+
+  it("asks Gemini to skip thinking and still reads a summary when content is empty", async () => {
+    let sent: Record<string, unknown> = {};
+    const fetchImpl: typeof fetch = async (_input, init) => {
+      sent = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              finish_reason: "stop",
+              message: {
+                content: null,
+                reasoning_content: 'thinking {"summary":"Groups items by a label."}',
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    };
+    const target = findExplainTarget(source, "sample.js", at("clamp"));
+    assert.ok(target);
+    const summary = await explainFunction({
+      target,
+      settings: { apiKey: "key", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-flash" },
+      cache: new ExplainCache(),
+      fetchImpl,
+    });
+    assert.equal(summary, "Groups items by a label.");
+    assert.equal(sent.reasoning_effort, "none");
+    assert.equal(sent.max_tokens, 1024);
+
+    let openai: Record<string, unknown> = {};
+    const openAiFetch: typeof fetch = async (_input, init) => {
+      openai = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return new Response(JSON.stringify({ choices: [{ message: { content: '{"summary":"Keeps a number inside a range."}' } }] }), { status: 200 });
+    };
+    await explainFunction({
+      target,
+      settings: { apiKey: "key", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini" },
+      cache: new ExplainCache(),
+      fetchImpl: openAiFetch,
+    });
+    assert.equal(openai.reasoning_effort, undefined);
+    assert.equal(openai.max_tokens, 1024);
+  });
+
+  it("reads a Gemini message split into reasoning and text parts", async () => {
+    const fetchImpl: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: [
+                  { type: "reasoning", text: "let me think" },
+                  { type: "text", text: '{"summary":"Groups items by a label."}' },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    const target = findExplainTarget(source, "sample.js", at("clamp"));
+    assert.ok(target);
+    const summary = await explainFunction({
+      target,
+      settings: { apiKey: "key", baseUrl: "https://example.test/v1", model: "gemini-2.5-flash" },
+      cache: new ExplainCache(),
+      fetchImpl,
+    });
+    assert.equal(summary, "Groups items by a label.");
+  });
+
+  it("reports a token-limit response and does not cache the failure", async () => {
+    let calls = 0;
+    const fetchImpl: typeof fetch = async () => {
+      calls += 1;
+      if (calls === 1) {
+        return new Response(JSON.stringify({ choices: [{ finish_reason: "length", message: { content: "", reasoning_content: "still thinking" } }] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ choices: [{ message: { content: '{"summary":"Groups items by a label."}' } }] }), { status: 200 });
+    };
+    const target = findExplainTarget(source, "sample.js", at("clamp"));
+    assert.ok(target);
+    const cache = new ExplainCache();
+    const settings = { apiKey: "key", baseUrl: "https://example.test/v1", model: "gemini-2.5-flash" };
+    await assert.rejects(() => explainFunction({ target, settings, cache, fetchImpl }), /token limit/);
+    const summary = await explainFunction({ target, settings, cache, fetchImpl });
+    assert.equal(summary, "Groups items by a label.");
+    assert.equal(calls, 2);
+  });
+
+  it("settles when the server never answers and when the hover is cancelled", async () => {
+    const hanging: typeof fetch = () => new Promise(() => undefined);
+    const target = findExplainTarget(source, "sample.js", at("clamp"));
+    assert.ok(target);
+    const settings = { apiKey: "key", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-flash" };
+    const started = Date.now();
+    await assert.rejects(
+      () => explainFunction({ target, settings, cache: new ExplainCache(), fetchImpl: hanging, timeoutMs: 40 }),
+      /timed out/,
+    );
+    assert.ok(Date.now() - started < 1_000);
+
+    const controller = new AbortController();
+    let aborted = false;
+    const listening: typeof fetch = (_input, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          aborted = true;
+          reject(Object.assign(new Error("The operation was aborted"), { name: "AbortError" }));
+        });
+      });
+    const pending = explainFunction({ target, settings, cache: new ExplainCache(), fetchImpl: listening, signal: controller.signal, timeoutMs: 5_000 });
+    controller.abort();
+    await assert.rejects(pending, /cancelled/);
+    assert.equal(aborted, true);
+  });
+
+  it("keeps the signature hint when the explanation fails and drops it when a summary arrives", () => {
+    const failed = composeExplanationHover({ base: "Add a comment.", error: "AI explanation timed out after 8 seconds." });
+    assert.match(failed, /Add a comment\./);
+    assert.match(failed, /AI explanation unavailable: AI explanation timed out after 8 seconds\./);
+    const ready = composeExplanationHover({ base: "Add a comment.", hintOnly: true, summary: "Groups items by a label." });
+    assert.match(ready, /What it does/);
+    assert.match(ready, /Groups items by a label\./);
+    assert.equal(ready.includes("Add a comment"), false);
   });
 });
