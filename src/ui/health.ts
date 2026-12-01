@@ -81,8 +81,8 @@ export class StatusBarController implements vscode.Disposable {
 
   constructor(private readonly health: HealthModel) {
     this.item.name = "Code Sentinel";
-    this.item.command = "codeSentinel.showOutput";
-    this.item.tooltip = "Code Sentinel file health. Click to open the test output.";
+    this.item.command = "codeSentinel.showFileProblems";
+    this.item.tooltip = "Code Sentinel problems in this file. Click to fix them or jump to one.";
     this.health.onDidChange(() => this.render());
     this.render();
   }

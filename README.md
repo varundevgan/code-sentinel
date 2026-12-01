@@ -5,7 +5,7 @@ Code Sentinel watches the JavaScript, TypeScript, and Python you are editing and
 It adds three things on top of the editor:
 
 - **Live diagnostics** for syntax errors, undefined names, unused locals, unreachable code, `==` where `===` was meant, promises that are never awaited, functions that are too long, too branched, or nested too deeply, and a few common security mistakes.
-- **Docs on hover** for your own JSDoc, common built-ins (with an MDN link), and imports (npm, or Node.js docs for built-in modules). When an AI API key is saved, hovering a JavaScript or TypeScript function also adds a plain-English summary. Python hover shows docstrings and docs.python.org links.
+- **Docs on hover** for your own JSDoc, common built-ins (with an MDN link), and imports (npm, or Node.js docs for built-in modules). The signature line is left to the editor, so it is not shown twice. When an AI API key is saved, hovering a JavaScript or TypeScript function also adds a plain-English summary. Python hover shows docstrings and docs.python.org links.
 - **Quick tests** for the function under the cursor. JavaScript and TypeScript cases come from `@example` tags, an optional OpenAI-compatible model, or a small heuristic, and run in a child process. Python cases come from doctest `>>>` lines, the same kind of model, or a heuristic, and run in `python3`.
 
 A status bar item summarizes the active file: error and warning counts, plus the last test result.
@@ -81,9 +81,22 @@ The lightbulb on a Code Sentinel diagnostic offers an edit you can undo.
 | `TS6133` and the other unused-name codes | Removes an unused variable, a spare declarator, an unused parameter, or an unused import when the shape is unambiguous. |
 | `TS7027` | Removes the unreachable statement. |
 
-`codeSentinel.fixes.enabled` turns these off.
+`codeSentinel.fixes.enabled` turns these off. `examples/demo.js` has one of each: `==`, an unused local, an unreachable `return`, two floating promises, and a missing name. The first four get a lightbulb fix. `notDefined` does not, because guessing a name is not safe.
 
-When `codeSentinel.fixes.ai` is on and an API key is saved, the lightbulb also shows **Fix with AI**. Choosing it asks the same OpenAI-compatible endpoint used for test generation and applies the returned edit. Undo puts the code back. The before and after text is written to the Code Sentinel output channel. Without a key, the action is hidden.
+### Fix all in file
+
+**Code Sentinel: Fix all problems in file** applies every safe fix in the active file in one step. Undo puts them all back. A message says how many were fixed and how many still need a manual edit. Overlapping edits are applied from the top of the file, identical inserts (two `async` keywords on the same function) are kept once, and the file is checked again so a skipped edit can run after the one that blocked it.
+
+You can start it from any of these places:
+
+- The lightbulb on a Code Sentinel squiggle: **Fix all N Code Sentinel problems in this file**.
+- The Source Action menu, and `editor.codeActionsOnSave` with `source.fixAll.codeSentinel`.
+- The command palette.
+- The shield in the status bar, or the **N problems — Fix all** CodeLens on the first line. Both open a list of every problem in the file. **Fix all** is the first item. Choosing a problem jumps to it.
+
+`codeSentinel.fixes.fixAll` turns that off. Python warnings are listed, but they are not rewritten automatically. `examples/fix-all.js` is a short file made for this command.
+
+**Fix all with AI…** is a separate item. It appears only when an API key is saved. It writes the suggested edits to the output channel and waits for you to choose Apply. It is not part of the automatic Fix all, and it does not run on save.
 
 ## Complexity warnings
 
@@ -184,6 +197,7 @@ test("inside the range", () => {
 | `codeSentinel.security.enabled` | `true` | `eval`, hard-coded secrets, HTML sinks, and concatenated `exec`. |
 | `codeSentinel.fixes.enabled` | `true` | Quick fixes for `===`, `await`, unused names, and unreachable code. |
 | `codeSentinel.fixes.ai` | `true` | **Fix with AI** when an API key is saved. The edit can be undone. |
+| `codeSentinel.fixes.fixAll` | `true` | **Fix all** for the safe automatic fixes in the current file. |
 | `codeSentinel.hover.enabled` | `true` | Hover cards. |
 | `codeSentinel.hover.explain` | `true` | Plain-English function summary when an API key is saved. Cached by function body. |
 | `codeSentinel.testing.enabled` | `true` | CodeLens and test commands. |
