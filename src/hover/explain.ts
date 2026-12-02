@@ -104,8 +104,9 @@ export async function explainFunction(input: {
   fetchImpl?: typeof fetch;
   signal?: AbortSignal;
   timeoutMs?: number;
+  bypassCache?: boolean;
 }): Promise<string> {
-  const cached = input.cache.get(input.target.body);
+  const cached = input.bypassCache ? undefined : input.cache.get(input.target.body);
   if (cached) return cached;
   if (input.signal?.aborted) throw new Error("Hover was cancelled.");
   const timeoutMs = input.timeoutMs ?? EXPLAIN_TIMEOUT_MS;

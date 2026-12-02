@@ -1,64 +1,44 @@
 import * as vscode from "vscode";
-import { AI_SECRET_KEY, readConfig } from "../config";
+import { readConfig } from "../config";
 import { isSupportedDocument, virtualFileName } from "../documents";
-import { ExplainCache, EXPLAIN_TIMEOUT_MS, explainFunction, findExplainTarget, findPythonExplainTarget, hashFunctionBody, type ExplainTarget } from "../hover/explain";
+import { ExplainCache, findExplainTarget, findPythonExplainTarget, type ExplainTarget } from "../hover/explain";
 import { getHover, SIGNATURE_HINT, type HoverInfo } from "../hover/hover";
-import {
-  HOVER_COMMANDS,
-  HoverTabSession,
-  NO_API_KEY,
-  planAiView,
-  reopenHover,
-  renderHoverTabs,
-  shouldRefreshHover,
-  type HoverAnchor,
-  type HoverTab,
-} from "../hover/tabs";
-import { errorMessage } from "../util";
+import { HOVER_COMMANDS, renderFunctionHover, type HoverAnchor } from "../hover/tabs";
+import { AiHoverPanel } from "./aiHoverPanel";
 import { getPythonHover } from "../python/hover";
 import { collectPythonFunctions } from "../python/scan";
 import { functionByStart, prepareFile } from "../testgen/extract";
 import type { FunctionTarget } from "../types";
 import type { PyFunction } from "../python/scan";
 
-const SECRET_TIMEOUT_MS = 2_000;
-
-export class SentinelHoverProvider implements vscode.HoverProvider {
+export class SentinelHoverProvider implements vscode.HoverProvider, vscode.Disposable {
   private readonly explanations = new ExplainCache();
-  private readonly aiErrors = new Map<string, string>();
-  private readonly inflight = new Set<string>();
-  private readonly tabs = new HoverTabSession();
-  private requestId = 0;
-  private epoch = 0;
+  private readonly panel: AiHoverPanel;
 
   constructor(
-    private readonly secrets: Pick<vscode.SecretStorage, "get">,
-    private readonly output?: Pick<vscode.OutputChannel, "appendLine">,
-  ) {}
-
-  currentTab(): HoverTab {
-    return this.tabs.current(readConfig().hoverDefaultTab);
+    secrets: Pick<vscode.SecretStorage, "get">,
+    output?: Pick<vscode.OutputChannel, "appendLine">,
+  ) {
+    this.panel = new AiHoverPanel(secrets, output, this.explanations);
   }
 
-  async selectTab(tab: HoverTab, anchor: HoverAnchor): Promise<void> {
-    this.tabs.select(tab);
-    this.epoch += 1;
-    await revealHover(anchor);
-  }
-
-  async retryAi(anchor: HoverAnchor): Promise<void> {
-    this.tabs.select("ai");
-    this.epoch += 1;
-    const editor = vscode.window.activeTextEditor;
-    if (editor && editor.document.uri.toString() === anchor.uri) {
-      const offset = editor.document.offsetAt(new vscode.Position(anchor.line, anchor.character));
-      const target = targetAt(editor.document, offset);
-      if (target) this.aiErrors.delete(hashFunctionBody(target.body));
+  async showAi(anchor: HoverAnchor): Promise<void> {
+    let document: vscode.TextDocument;
+    try {
+      document = await vscode.workspace.openTextDocument(vscode.Uri.parse(anchor.uri));
+    } catch (error) {
+      this.panel.showMessage(`Could not open the file (${error instanceof Error ? error.message : "unknown error"}).`);
+      return;
     }
-    await revealHover(anchor);
+    const target = targetAt(document, document.offsetAt(new vscode.Position(anchor.line, anchor.character)));
+    if (!target) {
+      this.panel.showMessage("Put the pointer on a function name, then choose Open AI Explanation.");
+      return;
+    }
+    this.panel.show(target);
   }
 
-  async provideHover(document: vscode.TextDocument, position: vscode.Position, token: vscode.CancellationToken): Promise<vscode.Hover | undefined> {
+  provideHover(document: vscode.TextDocument, position: vscode.Position, token: vscode.CancellationToken): vscode.Hover | undefined {
     const config = readConfig();
     if (!config.hoverEnabled || !isSupportedDocument(document)) return undefined;
     if (token.isCancellationRequested) return undefined;
@@ -72,51 +52,18 @@ export class SentinelHoverProvider implements vscode.HoverProvider {
 
     const at = document.positionAt(target.start);
     const anchor: HoverAnchor = { uri: document.uri.toString(), line: at.line, character: at.character };
-    const tab = this.currentTab();
-    const hash = hashFunctionBody(target.body);
-    const view = planAiView({
-      tab,
+    const markdown = renderFunctionHover({
+      defaultTab: config.hoverDefaultTab,
+      explanation: base?.markdown?.trim() || SIGNATURE_HINT,
+      cached: config.hoverExplain ? this.explanations.get(target.body) : undefined,
       explainEnabled: config.hoverExplain,
-      cached: this.explanations.get(target.body),
-      error: this.aiErrors.get(hash),
+      anchor,
     });
-    if (view.fetch) this.startAi(target, hash, anchor);
-    const explanation = base?.markdown?.trim() || SIGNATURE_HINT;
-    return trustedHover(document, target, `${renderHoverTabs({ tab, explanation, ai: view, anchor })}\n\n<!-- cs-hover:${this.epoch} -->`);
+    return trustedHover(document, target, markdown);
   }
 
-  private startAi(target: ExplainTarget, hash: string, anchor: HoverAnchor): void {
-    if (this.inflight.has(hash)) return;
-    this.inflight.add(hash);
-    const requestId = ++this.requestId;
-    void this.loadAi(target, hash, anchor, requestId).finally(() => this.inflight.delete(hash));
-  }
-
-  private async loadAi(target: ExplainTarget, hash: string, anchor: HoverAnchor, requestId: number): Promise<void> {
-    try {
-      const apiKey = await readApiKey(this.secrets);
-      if (!apiKey) {
-        this.aiErrors.set(hash, NO_API_KEY);
-      } else {
-        this.output?.appendLine(`Generating explanation for ${target.name}...`);
-        const config = readConfig();
-        const summary = await explainFunction({
-          target,
-          settings: { apiKey, baseUrl: config.aiBaseUrl, model: config.aiModel },
-          cache: this.explanations,
-          timeoutMs: EXPLAIN_TIMEOUT_MS,
-        });
-        this.aiErrors.delete(hash);
-        void summary;
-      }
-    } catch (error) {
-      const reason = errorMessage(error);
-      this.aiErrors.set(hash, reason);
-      this.output?.appendLine(`AI explanation unavailable for ${target.name}: ${reason}`);
-    }
-    if (!shouldRefreshHover({ requestId, latestId: this.requestId, tab: this.currentTab() })) return;
-    this.epoch += 1;
-    await revealHover(anchor);
+  dispose(): void {
+    this.panel.dispose();
   }
 }
 
@@ -131,54 +78,6 @@ function trustedHover(document: vscode.TextDocument, target: ExplainTarget, mark
   const markdown = new vscode.MarkdownString(markdownText, true);
   markdown.isTrusted = { enabledCommands: [...HOVER_COMMANDS] };
   return new vscode.Hover(markdown, new vscode.Range(start, end));
-}
-
-async function readApiKey(secrets: Pick<vscode.SecretStorage, "get">): Promise<string | undefined> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<undefined>((resolve) => {
-    timer = setTimeout(() => resolve(undefined), SECRET_TIMEOUT_MS);
-  });
-  const read = Promise.resolve(secrets.get(AI_SECRET_KEY)).then(
-    (value) => value,
-    () => undefined,
-  );
-  const value = await Promise.race([read, deadline]);
-  clearTimeout(timer);
-  return value?.trim() || undefined;
-}
-
-async function revealHover(anchor: HoverAnchor): Promise<void> {
-  const editor = editorFor(anchor.uri);
-  await reopenHover({
-    anchor,
-    editor: editor
-      ? {
-          uri: editor.document.uri.toString(),
-          setSelection(line, character) {
-            const position = new vscode.Position(line, character);
-            editor.selection = new vscode.Selection(position, position);
-          },
-        }
-      : undefined,
-    hide: async () => {
-      try {
-        await vscode.commands.executeCommand("editor.action.hideHover");
-      } catch {
-        // Moving the caret below also dismisses a hover when this command is missing.
-      }
-    },
-    wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-    show: async () => {
-      await vscode.commands.executeCommand("workbench.action.focusActiveEditorGroup");
-      await vscode.commands.executeCommand("editor.action.showHover", { focus: "noAutoFocus" });
-    },
-  });
-}
-
-function editorFor(uri: string): vscode.TextEditor | undefined {
-  const active = vscode.window.activeTextEditor;
-  if (active && active.document.uri.toString() === uri) return active;
-  return vscode.window.visibleTextEditors.find((editor) => editor.document.uri.toString() === uri);
 }
 
 function toHover(document: vscode.TextDocument, info: HoverInfo | { markdown: string; start: number; length: number } | undefined): vscode.Hover | undefined {

@@ -174,11 +174,9 @@ If the request fails or the response is not usable JSON, Code Sentinel says so i
 
 ### Explain on hover
 
-Hovering a function, in JavaScript, TypeScript, or Python, shows two links at the top of the card: **Explanation** and **AI Explanation**. VS Code hovers cannot hold a real tab control, so each link is a command. Clicking one hides the open card, puts the caret on that function, and opens the hover again on the choice you picked. The choice is remembered for the rest of the session. `codeSentinel.hover.defaultTab` picks the first one (`explanation` by default).
+Hovering a function, in JavaScript, TypeScript, or Python, shows the docs in the hover and a link, **Open AI Explanation**. VS Code cannot swap the contents of an open hover, so the link does not try to. It opens one side panel, **AI Explanation**, for that function. The panel shows Loading, then the summary, or a short error and a **Retry** button. The same panel is reused and updated in place. Nothing about that request depends on the hover opening again.
 
-**Explanation** is the JSDoc or docstring, the builtin or package docs, and the signature hint when there is no comment. The signature is not repeated when the editor already shows it.
-
-**AI Explanation** asks the model for a plain-English summary, including functions that already have JSDoc. The request starts only when this tab is the one on screen, so the other tab does not spend tokens. The summary is cached by a hash of the function text. The card shows `Loading...` immediately, then closes and reopens with the summary when it arrives. A failure or an 8 second timeout shows a short error and a **Retry** link, and the details go to the Code Sentinel output channel. With no API key, the tab tells you to run **Code Sentinel: Set AI API Key**. For a Gemini model, or the Gemini OpenAI-compatible URL, the request sets `reasoning_effort` to `none` so thinking does not use up the token budget. Turn the AI tab's request off with `codeSentinel.hover.explain`.
+The hover itself stays on the docs. `codeSentinel.hover.defaultTab` chooses the order. `explanation` (the default) puts the JSDoc, docstring, or signature hint first. `ai` puts a cached summary first, then the same docs. After a summary has been generated, the next hover includes it inline, so you do not have to open the panel again to read it. The request runs only when you open the panel, including for functions that already have JSDoc. A missing API key is explained in the panel. Failures are also written to the Code Sentinel output channel. Gemini requests set `reasoning_effort` to `none`. Turn the link off with `codeSentinel.hover.explain`.
 
 Each case runs in a fresh `vm` context inside a child process. The parent kills the process when the time limit is hit, so `while (true) {}` cannot hang the editor. The context has the usual built-ins and a `require()` that throws. It is a guard against accidents, not a sandbox you should trust with hostile code.
 
@@ -225,8 +223,8 @@ test("inside the range", () => {
 | `codeSentinel.actions.statusItems` | `true` | Status bar count, **N fixable**, hidden at zero. |
 | `codeSentinel.actions.topCodeLens` | `true` | The Fix all CodeLens on the first line. Per-function Add JSDoc stays either way. |
 | `codeSentinel.hover.enabled` | `true` | Hover cards. |
-| `codeSentinel.hover.explain` | `true` | Allow the **AI Explanation** hover tab. The request runs only when that tab is selected. |
-| `codeSentinel.hover.defaultTab` | `explanation` | First hover tab this session: `explanation` or `ai`. |
+| `codeSentinel.hover.explain` | `true` | Allow **Open AI Explanation**. The request runs in a side panel, not by rebuilding the hover. |
+| `codeSentinel.hover.defaultTab` | `explanation` | `explanation` leads with the docs. `ai` leads with a cached summary, then the docs. |
 | `codeSentinel.testing.enabled` | `true` | CodeLens and test commands. |
 | `codeSentinel.testing.timeoutMs` | `2000` | Per-case time limit. |
 | `codeSentinel.testing.maxCases` | `6` | Generated cases. `@example` cases are extra. |

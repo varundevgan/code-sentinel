@@ -64,6 +64,7 @@ export function activate(context: vscode.ExtensionContext): void {
     lenses,
     tests,
     hover,
+    hoverProvider,
     codeLens,
     fixAllLenses,
     fixAllCodeLens,
@@ -105,15 +106,10 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("codeSentinel.fixAllWithAi", (uri?: string) => fixAllWithAi(context.secrets, output, uri)),
     vscode.commands.registerCommand("codeSentinel.showFileProblems", (uri?: string) => showFileProblems(context.secrets, output, uri)),
     vscode.commands.registerCommand("codeSentinel.generateJsDoc", (uri?: string, insertAt?: number) => generateJsDoc(context.secrets, uri, insertAt)),
-    vscode.commands.registerCommand("codeSentinel.hover.selectTab", (argument: unknown) => {
-      const anchor = readAnchor(argument);
-      if (!anchor?.tab) return;
-      return hoverProvider.selectTab(anchor.tab, anchor);
-    }),
-    vscode.commands.registerCommand("codeSentinel.hover.retryAi", (argument: unknown) => {
+    vscode.commands.registerCommand("codeSentinel.hover.showAi", (argument: unknown) => {
       const anchor = readAnchor(argument);
       if (!anchor) return;
-      return hoverProvider.retryAi(anchor);
+      return hoverProvider.showAi(anchor);
     }),
   );
 

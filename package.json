@@ -121,13 +121,8 @@
         "icon": "$(book)"
       },
       {
-        "command": "codeSentinel.hover.selectTab",
-        "title": "Show a hover tab",
-        "category": "Code Sentinel"
-      },
-      {
-        "command": "codeSentinel.hover.retryAi",
-        "title": "Retry the AI hover explanation",
+        "command": "codeSentinel.hover.showAi",
+        "title": "Open the AI explanation",
         "category": "Code Sentinel"
       }
     ],
@@ -138,11 +133,7 @@
           "when": "false"
         },
         {
-          "command": "codeSentinel.hover.selectTab",
-          "when": "false"
-        },
-        {
-          "command": "codeSentinel.hover.retryAi",
+          "command": "codeSentinel.hover.showAi",
           "when": "false"
         }
       ],
@@ -263,13 +254,13 @@
         "codeSentinel.hover.explain": {
           "type": "boolean",
           "default": true,
-          "description": "Allow the AI Explanation hover tab. The request runs only when that tab is selected. Results are cached by the function text."
+          "description": "Allow Open AI Explanation on function hovers. The request runs only when that link is opened. Results are cached by the function text."
         },
         "codeSentinel.hover.defaultTab": {
           "type": "string",
           "enum": ["explanation", "ai"],
           "default": "explanation",
-          "description": "Which hover tab is selected when you have not picked one during this session. explanation shows JSDoc or docs. ai asks the model."
+          "description": "Which section leads the hover. explanation shows the docs first. ai shows a cached summary first, then the docs. Generating still happens in the side panel."
         },
         "codeSentinel.testing.enabled": {
           "type": "boolean",
