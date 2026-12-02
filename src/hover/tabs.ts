@@ -26,6 +26,14 @@ export function readHoverTab(value: unknown): HoverTab {
 }
 
 export function readAnchor(value: unknown): (HoverAnchor & { tab?: HoverTab }) | undefined {
+  if (typeof value === "string") {
+    try {
+      return readAnchor(JSON.parse(value));
+    } catch {
+      return undefined;
+    }
+  }
+  if (Array.isArray(value)) return readAnchor(value[0]);
   if (!value || typeof value !== "object") return undefined;
   const record = value as { uri?: unknown; line?: unknown; character?: unknown; tab?: unknown };
   if (typeof record.uri !== "string" || !record.uri) return undefined;
@@ -33,6 +41,56 @@ export function readAnchor(value: unknown): (HoverAnchor & { tab?: HoverTab }) |
   if (!Number.isFinite(record.line) || !Number.isFinite(record.character)) return undefined;
   const tab = record.tab === "ai" || record.tab === "explanation" ? record.tab : undefined;
   return { uri: record.uri, line: record.line, character: record.character, tab };
+}
+
+/** Remembers the tab the user picked. The next hover uses it even if the card was not rebuilt yet. */
+export class HoverTabSession {
+  private selected: HoverTab | undefined;
+
+  current(fallback: HoverTab): HoverTab {
+    return this.selected ?? fallback;
+  }
+
+  select(tab: HoverTab): void {
+    this.selected = tab;
+  }
+}
+
+export const HOVER_REVEAL_WAIT_MS = 50;
+
+export interface HoverCaret {
+  uri: string;
+  setSelection(line: number, character: number): void;
+}
+
+/**
+ * VS Code ignores showHover while the previous card is still open, and it can
+ * reuse that card for the same caret position. Hide it, move the caret off the
+ * word and back, then show the hover again.
+ */
+export async function reopenHover(input: {
+  anchor: HoverAnchor;
+  editor: HoverCaret | undefined;
+  hide: () => Promise<void>;
+  wait: (ms: number) => Promise<void>;
+  show: () => Promise<void>;
+}): Promise<boolean> {
+  const editor = input.editor;
+  if (!editor || editor.uri !== input.anchor.uri) return false;
+  await input.hide();
+  const away = stepAway(input.anchor);
+  editor.setSelection(away.line, away.character);
+  await input.wait(HOVER_REVEAL_WAIT_MS);
+  editor.setSelection(input.anchor.line, input.anchor.character);
+  await input.wait(HOVER_REVEAL_WAIT_MS);
+  await input.show();
+  return true;
+}
+
+export function stepAway(anchor: HoverAnchor): { line: number; character: number } {
+  if (anchor.character > 0) return { line: anchor.line, character: anchor.character - 1 };
+  if (anchor.line > 0) return { line: anchor.line - 1, character: 0 };
+  return { line: 0, character: 1 };
 }
 
 /**

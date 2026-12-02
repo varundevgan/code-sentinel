@@ -174,7 +174,7 @@ If the request fails or the response is not usable JSON, Code Sentinel says so i
 
 ### Explain on hover
 
-Hovering a function, in JavaScript, TypeScript, or Python, shows two links at the top of the card: **Explanation** and **AI Explanation**. VS Code hovers cannot hold a real tab control, so each link is a command. Clicking one closes the card and opens it again on that choice. The choice is remembered for the rest of the session. `codeSentinel.hover.defaultTab` picks the first one (`explanation` by default).
+Hovering a function, in JavaScript, TypeScript, or Python, shows two links at the top of the card: **Explanation** and **AI Explanation**. VS Code hovers cannot hold a real tab control, so each link is a command. Clicking one hides the open card, puts the caret on that function, and opens the hover again on the choice you picked. The choice is remembered for the rest of the session. `codeSentinel.hover.defaultTab` picks the first one (`explanation` by default).
 
 **Explanation** is the JSDoc or docstring, the builtin or package docs, and the signature hint when there is no comment. The signature is not repeated when the editor already shows it.
 

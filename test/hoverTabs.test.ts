@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { explainFunction, ExplainCache, findExplainTarget, findPythonExplainTarget } from "../src/hover/explain";
-import { NO_API_KEY, planAiView, readAnchor, renderHoverTabs, shouldRefreshHover } from "../src/hover/tabs";
+import { HoverTabSession, NO_API_KEY, planAiView, readAnchor, reopenHover, renderHoverTabs, shouldRefreshHover, stepAway } from "../src/hover/tabs";
 
 const anchor = { uri: "file:///sample.js", line: 2, character: 9 };
 
@@ -84,6 +84,47 @@ describe("hover tabs", () => {
     assert.equal(card.includes("Keep a count in range."), false);
     const parsed = readAnchor(JSON.parse(decodeURIComponent(/selectTab\?([^)]+)/.exec(card)?.[1] ?? "")));
     assert.equal(parsed?.tab, "explanation");
+  });
+
+  it("remembers the picked tab and accepts command arguments from a link", () => {
+    const session = new HoverTabSession();
+    assert.equal(session.current("explanation"), "explanation");
+    session.select("ai");
+    assert.equal(session.current("explanation"), "ai");
+
+    const packed = { uri: "file:///sample.js", line: 4, character: 2, tab: "ai" };
+    assert.deepEqual(readAnchor(packed), packed);
+    assert.deepEqual(readAnchor([packed]), packed);
+    assert.deepEqual(readAnchor(JSON.stringify(packed)), packed);
+    assert.equal(readAnchor({ uri: "file:///sample.js" }), undefined);
+  });
+
+  it("hides the open hover, parks the caret, then shows it again on the same word", async () => {
+    const moves: Array<{ line: number; character: number }> = [];
+    const steps: string[] = [];
+    const opened = await reopenHover({
+      anchor,
+      editor: {
+        uri: anchor.uri,
+        setSelection(line, character) {
+          moves.push({ line, character });
+        },
+      },
+      hide: async () => {
+        steps.push("hide");
+      },
+      wait: async () => {
+        steps.push("wait");
+      },
+      show: async () => {
+        steps.push("show");
+      },
+    });
+    assert.equal(opened, true);
+    assert.deepEqual(steps, ["hide", "wait", "wait", "show"]);
+    assert.deepEqual(moves[0], stepAway(anchor));
+    assert.deepEqual(moves[1], { line: anchor.line, character: anchor.character });
+    assert.equal(await reopenHover({ anchor, editor: { uri: "file:///other.js", setSelection() {} }, hide: async () => {}, wait: async () => {}, show: async () => {} }), false);
   });
 
   it("finds a Python function for the same tabs", () => {

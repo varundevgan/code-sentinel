@@ -5,8 +5,10 @@ import { ExplainCache, EXPLAIN_TIMEOUT_MS, explainFunction, findExplainTarget, f
 import { getHover, SIGNATURE_HINT, type HoverInfo } from "../hover/hover";
 import {
   HOVER_COMMANDS,
+  HoverTabSession,
   NO_API_KEY,
   planAiView,
+  reopenHover,
   renderHoverTabs,
   shouldRefreshHover,
   type HoverAnchor,
@@ -25,8 +27,9 @@ export class SentinelHoverProvider implements vscode.HoverProvider {
   private readonly explanations = new ExplainCache();
   private readonly aiErrors = new Map<string, string>();
   private readonly inflight = new Set<string>();
-  private tab: HoverTab | undefined;
+  private readonly tabs = new HoverTabSession();
   private requestId = 0;
+  private epoch = 0;
 
   constructor(
     private readonly secrets: Pick<vscode.SecretStorage, "get">,
@@ -34,16 +37,18 @@ export class SentinelHoverProvider implements vscode.HoverProvider {
   ) {}
 
   currentTab(): HoverTab {
-    return this.tab ?? readConfig().hoverDefaultTab;
+    return this.tabs.current(readConfig().hoverDefaultTab);
   }
 
   async selectTab(tab: HoverTab, anchor: HoverAnchor): Promise<void> {
-    this.tab = tab;
+    this.tabs.select(tab);
+    this.epoch += 1;
     await revealHover(anchor);
   }
 
   async retryAi(anchor: HoverAnchor): Promise<void> {
-    this.tab = "ai";
+    this.tabs.select("ai");
+    this.epoch += 1;
     const editor = vscode.window.activeTextEditor;
     if (editor && editor.document.uri.toString() === anchor.uri) {
       const offset = editor.document.offsetAt(new vscode.Position(anchor.line, anchor.character));
@@ -77,7 +82,7 @@ export class SentinelHoverProvider implements vscode.HoverProvider {
     });
     if (view.fetch) this.startAi(target, hash, anchor);
     const explanation = base?.markdown?.trim() || SIGNATURE_HINT;
-    return trustedHover(document, target, renderHoverTabs({ tab, explanation, ai: view, anchor }));
+    return trustedHover(document, target, `${renderHoverTabs({ tab, explanation, ai: view, anchor })}\n\n<!-- cs-hover:${this.epoch} -->`);
   }
 
   private startAi(target: ExplainTarget, hash: string, anchor: HoverAnchor): void {
@@ -110,6 +115,7 @@ export class SentinelHoverProvider implements vscode.HoverProvider {
       this.output?.appendLine(`AI explanation unavailable for ${target.name}: ${reason}`);
     }
     if (!shouldRefreshHover({ requestId, latestId: this.requestId, tab: this.currentTab() })) return;
+    this.epoch += 1;
     await revealHover(anchor);
   }
 }
@@ -142,12 +148,37 @@ async function readApiKey(secrets: Pick<vscode.SecretStorage, "get">): Promise<s
 }
 
 async function revealHover(anchor: HoverAnchor): Promise<void> {
-  const editor = vscode.window.activeTextEditor;
-  if (!editor || editor.document.uri.toString() !== anchor.uri) return;
-  if (!editor.selection.isEmpty) return;
-  const position = new vscode.Position(anchor.line, anchor.character);
-  editor.selection = new vscode.Selection(position, position);
-  await vscode.commands.executeCommand("editor.action.showHover");
+  const editor = editorFor(anchor.uri);
+  await reopenHover({
+    anchor,
+    editor: editor
+      ? {
+          uri: editor.document.uri.toString(),
+          setSelection(line, character) {
+            const position = new vscode.Position(line, character);
+            editor.selection = new vscode.Selection(position, position);
+          },
+        }
+      : undefined,
+    hide: async () => {
+      try {
+        await vscode.commands.executeCommand("editor.action.hideHover");
+      } catch {
+        // Moving the caret below also dismisses a hover when this command is missing.
+      }
+    },
+    wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    show: async () => {
+      await vscode.commands.executeCommand("workbench.action.focusActiveEditorGroup");
+      await vscode.commands.executeCommand("editor.action.showHover", { focus: "noAutoFocus" });
+    },
+  });
+}
+
+function editorFor(uri: string): vscode.TextEditor | undefined {
+  const active = vscode.window.activeTextEditor;
+  if (active && active.document.uri.toString() === uri) return active;
+  return vscode.window.visibleTextEditors.find((editor) => editor.document.uri.toString() === uri);
 }
 
 function toHover(document: vscode.TextDocument, info: HoverInfo | { markdown: string; start: number; length: number } | undefined): vscode.Hover | undefined {
