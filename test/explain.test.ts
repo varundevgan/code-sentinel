@@ -92,8 +92,8 @@ describe("AI explain", () => {
       fetchImpl,
     });
     assert.equal(summary, "Groups items by a label.");
-    assert.equal(sent.reasoning_effort, "none");
-    assert.equal(sent.max_tokens, 1024);
+    assert.equal(sent.reasoning_effort, undefined);
+    assert.equal(sent.max_tokens, 800);
 
     let openai: Record<string, unknown> = {};
     const openAiFetch: typeof fetch = async (_input, init) => {
@@ -107,7 +107,7 @@ describe("AI explain", () => {
       fetchImpl: openAiFetch,
     });
     assert.equal(openai.reasoning_effort, undefined);
-    assert.equal(openai.max_tokens, 1024);
+    assert.equal(openai.max_tokens, 800);
   });
 
   it("reads a Gemini message split into reasoning and text parts", async () => {

@@ -21,7 +21,7 @@ Do not repeat the source. Do not mention that you are a model.`;
 /** Used when a caller does not pass its own limit. The panel uses `codeSentinel.ai.timeoutMs`. */
 export const EXPLAIN_TIMEOUT_MS = 30_000;
 
-const SUMMARY_TOKENS = 1024;
+const SUMMARY_TOKENS = 800;
 
 export function isHoverCancellation(error: unknown): boolean {
   return error instanceof Error && error.message === "Hover was cancelled.";
@@ -112,11 +112,7 @@ export async function explainFunction(input: {
   if (cached) return cached;
   if (input.signal?.aborted) throw new Error("Hover was cancelled.");
   const timeoutMs = input.timeoutMs ?? EXPLAIN_TIMEOUT_MS;
-  const summary = await withDeadline(
-    requestExplanation(input.target, input.settings, input.fetchImpl ?? fetch, input.signal, timeoutMs, input.log),
-    timeoutMs,
-    userMessageForAiFailure({ timedOut: true, timeoutMs }),
-  );
+  const summary = await requestExplanation(input.target, input.settings, input.fetchImpl ?? fetch, input.signal, timeoutMs, input.log);
   input.cache.set(input.target.body, summary);
   return summary;
 }
@@ -146,78 +142,86 @@ async function requestExplanation(
   const url = chatCompletionsUrl(settings.baseUrl);
   const model = chatModelName(settings.model);
   const gemini = isGeminiTarget({ baseUrl: settings.baseUrl, model });
-  const controller = new AbortController();
-  let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, timeoutMs);
-  const onAbort = (): void => controller.abort();
-  if (parentSignal?.aborted) controller.abort();
-  else parentSignal?.addEventListener("abort", onAbort);
-  const post = (disableThinking: boolean) =>
-    postChat({ target, settings, model, url, fetchImpl, signal: controller.signal, disableThinking });
-  try {
-    let result = await post(gemini);
-    if (!result.ok && gemini && result.sentThinking && (result.status === 400 || result.status === 404)) {
-      log?.(`Gemini rejected reasoning_effort=none (${result.status}). Retrying without it.`);
-      log?.(`${url} ${model}`);
-      log?.(redact(result.body.slice(0, 800), settings.apiKey));
-      result = await post(false);
-    }
-    if (!result.ok) {
-      const failure = new AiHttpError(
-        userMessageForAiFailure({ status: result.status, url, model, gemini }),
-        result.status,
-        result.body,
-        url,
-        model,
-      );
-      throw failure;
-    }
-    return result.summary;
-  } catch (error) {
-    if (parentSignal?.aborted) throw new Error("Hover was cancelled.");
-    if (timedOut || isAbortError(error)) throw new Error(userMessageForAiFailure({ timedOut: true, timeoutMs }));
-    throw error;
-  } finally {
-    clearTimeout(timer);
-    parentSignal?.removeEventListener("abort", onAbort);
-  }
+  // Gemini's OpenAI endpoint hangs until the abort when reasoning_effort is set.
+  // Quick tests and JSDoc omit that field and finish, so this request uses the same body.
+  return postOnce({ target, settings, model, url, fetchImpl, parentSignal, timeoutMs, log, gemini });
 }
 
-async function postChat(input: {
+async function postOnce(input: {
   target: ExplainTarget;
   settings: AiSettings;
   model: string;
   url: string;
   fetchImpl: typeof fetch;
-  signal: AbortSignal;
-  disableThinking: boolean;
-}): Promise<{ ok: true; summary: string; sentThinking: boolean } | { ok: false; status: number; body: string; sentThinking: boolean }> {
-  const sentThinking = input.disableThinking;
-  const response = await input.fetchImpl(input.url, {
+  parentSignal: AbortSignal | undefined;
+  timeoutMs: number;
+  log?: (line: string) => void;
+  gemini: boolean;
+}): Promise<string> {
+  const controller = new AbortController();
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const onAbort = (): void => controller.abort();
+  if (input.parentSignal?.aborted) controller.abort();
+  else input.parentSignal?.addEventListener("abort", onAbort);
+  const started = Date.now();
+  input.log?.(`AI request start ${input.url} model ${input.model}`);
+  const request = input.fetchImpl(input.url, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${input.settings.apiKey}`,
     },
-    body: JSON.stringify(requestBody(input.target, input.model, sentThinking)),
-    signal: input.signal,
+    body: JSON.stringify(requestBody(input.target, input.model)),
+    signal: controller.signal,
   });
-  const body = await response.text();
-  if (!response.ok) return { ok: false, status: response.status, body, sentThinking };
-  let payload: unknown;
+  // A server that never writes a status must not leave this promise pending after the deadline.
+  void request.then(
+    () => undefined,
+    () => undefined,
+  );
   try {
-    payload = JSON.parse(body);
-  } catch {
-    throw new Error("AI response was not JSON.");
+    const response = await new Promise<Response>((resolve, reject) => {
+      timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+        reject(Object.assign(new Error("The operation was aborted"), { name: "AbortError" }));
+      }, input.timeoutMs);
+      request.then(resolve, reject);
+    });
+    const body = await response.text();
+    input.log?.(`AI request ${response.status} in ${Date.now() - started}ms`);
+    if (!response.ok) {
+      throw new AiHttpError(
+        userMessageForAiFailure({ status: response.status, url: input.url, model: input.model, gemini: input.gemini }),
+        response.status,
+        redact(body, input.settings.apiKey),
+        input.url,
+        input.model,
+      );
+    }
+    let payload: unknown;
+    try {
+      payload = JSON.parse(body);
+    } catch {
+      throw new Error("AI response was not JSON.");
+    }
+    return parseExplanation(messageText(payload), input.settings.apiKey);
+  } catch (error) {
+    if (input.parentSignal?.aborted) throw new Error("Hover was cancelled.");
+    if (timedOut || isAbortError(error)) {
+      input.log?.(`AI request no HTTP status in ${Date.now() - started}ms`);
+      throw new Error(userMessageForAiFailure({ timedOut: true, timeoutMs: input.timeoutMs }));
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    input.parentSignal?.removeEventListener("abort", onAbort);
   }
-  return { ok: true, summary: parseExplanation(messageText(payload), input.settings.apiKey), sentThinking };
 }
 
-function requestBody(target: ExplainTarget, model: string, disableThinking: boolean): Record<string, unknown> {
-  const body: Record<string, unknown> = {
+function requestBody(target: ExplainTarget, model: string): Record<string, unknown> {
+  return {
     model,
     temperature: 0,
     max_tokens: SUMMARY_TOKENS,
@@ -226,8 +230,6 @@ function requestBody(target: ExplainTarget, model: string, disableThinking: bool
       { role: "user", content: userPrompt(target) },
     ],
   };
-  if (disableThinking) body.reasoning_effort = "none";
-  return body;
 }
 
 function userPrompt(target: ExplainTarget): string {
@@ -343,19 +345,6 @@ function visibleContent(content: unknown): string {
       return typeof record.text === "string" ? record.text : "";
     })
     .join("");
-}
-
-function withDeadline<T>(work: Promise<T>, timeoutMs: number, message: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(message)), timeoutMs);
-  });
-  // A fetch that ignores abort must not surface later as an unhandled rejection.
-  void work.then(
-    () => undefined,
-    () => undefined,
-  );
-  return Promise.race([work, deadline]).finally(() => clearTimeout(timer));
 }
 
 function isAbortError(error: unknown): boolean {

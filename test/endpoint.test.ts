@@ -23,19 +23,26 @@ describe("AI endpoint", () => {
     assert.equal(chatModelName(" gemini-2.5-flash "), "gemini-2.5-flash");
   });
 
-  it("retries when Gemini returns 404 for reasoning_effort none", async () => {
+  it("does not send the Gemini body that hangs, and uses a fresh request", async () => {
     const source = "function clamp(value) {\n  return value;\n}\n";
     const target = findExplainTarget(source, "sample.js", source.indexOf("clamp"));
     assert.ok(target);
-    const bodies: Array<Record<string, unknown>> = [];
-    const urls: string[] = [];
+    const logs: string[] = [];
     let calls = 0;
-    const fetchImpl: typeof fetch = async (input, init) => {
+    const started = Date.now();
+    const fetchImpl: typeof fetch = (_input, init) => {
       calls += 1;
-      urls.push(String(input));
-      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
-      if (calls === 1) return new Response('{"error":{"code":404,"message":"NotFound"}}', { status: 404, statusText: "Not Found" });
-      return new Response(JSON.stringify({ choices: [{ message: { content: '{"summary":"Keeps a number in range."}' } }] }), { status: 200 });
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      if ("reasoning_effort" in body || body.stream === true) {
+        return new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
+        });
+      }
+      assert.equal(String(_input), "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions");
+      assert.equal(body.model, "gemini-2.5-flash");
+      assert.equal(body.max_tokens, 800);
+      assert.equal(body.temperature, 0);
+      return Promise.resolve(new Response(JSON.stringify({ choices: [{ message: { content: '{"summary":"Keeps a number in range."}' } }] }), { status: 200 }));
     };
     const summary = await explainFunction({
       target,
@@ -46,14 +53,14 @@ describe("AI endpoint", () => {
       },
       cache: new ExplainCache(),
       fetchImpl,
+      timeoutMs: 400,
+      log: (line) => logs.push(line),
     });
     assert.equal(summary, "Keeps a number in range.");
-    assert.equal(urls[0], "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions");
-    assert.equal(urls[0]?.includes("/openai/v1/"), false);
-    assert.equal(bodies[0]?.model, "gemini-2.5-flash");
-    assert.equal(bodies[0]?.reasoning_effort, "none");
-    assert.equal(bodies[1]?.reasoning_effort, undefined);
-    assert.equal(bodies[1]?.model, "gemini-2.5-flash");
+    assert.equal(calls, 1);
+    assert.ok(Date.now() - started < 400);
+    assert.match(logs[0] ?? "", /AI request start https:\/\/generativelanguage\.googleapis\.com\/v1beta\/openai\/chat\/completions model gemini-2\.5-flash/);
+    assert.match(logs[1] ?? "", /AI request 200 in \d+ms/);
   });
 
   it("names a 404, a rate limit, and a rejected key", async () => {
@@ -75,5 +82,34 @@ describe("AI endpoint", () => {
     assert.match(userMessageForAiFailure({ status: 401 }), /API key was rejected/);
     assert.match(userMessageForAiFailure({ status: 403 }), /API key was rejected/);
     assert.match(renderAiPanel({ name: "clamp", status: "loading", nonce: "n", elapsedSeconds: 4 }), /4s/);
+  });
+
+  it("logs a hang that never returns an HTTP status", async () => {
+    const source = "function summarize(count) {\n  return count;\n}\n";
+    const target = findExplainTarget(source, "sample.js", source.indexOf("summarize"));
+    assert.ok(target);
+    const logs: string[] = [];
+    const fetchImpl: typeof fetch = (_input, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
+      });
+    const started = Date.now();
+    await assert.rejects(
+      () =>
+        explainFunction({
+          target,
+          settings: { apiKey: "key", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-flash" },
+          cache: new ExplainCache(),
+          fetchImpl,
+          timeoutMs: 40,
+          log: (line) => logs.push(line),
+        }),
+      /went over 1 sec/,
+    );
+    assert.ok(Date.now() - started >= 20);
+    assert.ok(Date.now() - started < 1_000);
+    assert.match(logs[0] ?? "", /AI request start .+ model gemini-2\.5-flash/);
+    assert.match(logs.join("\n"), /AI request no HTTP status in \d+ms/);
+    assert.equal(logs.some((line) => /AI request \d{3} in/.test(line)), false);
   });
 });
