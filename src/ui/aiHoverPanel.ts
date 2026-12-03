@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { modelSettingSource } from "../ai/chat";
 import { AI_SECRET_KEY, readConfig } from "../config";
 import { AiHttpError } from "../ai/endpoint";
 import { ExplainCache, explainFunction, type ExplainTarget } from "../hover/explain";
@@ -86,12 +87,14 @@ export class AiHoverPanel implements vscode.Disposable {
       }
       this.output?.appendLine(`Generating explanation for ${target.name}...`);
       const config = readConfig();
+      const modelScope = modelSettingSource(vscode.workspace.getConfiguration("codeSentinel").inspect("ai.model"));
       const summary = await explainFunction({
         target,
         settings: { apiKey, baseUrl: config.aiBaseUrl, model: config.aiModel },
         cache: this.cache,
         timeoutMs: config.aiTimeoutMs,
         bypassCache: force,
+        modelScope,
         log: (line) => this.output?.appendLine(line),
       });
       if (request !== this.request) return;

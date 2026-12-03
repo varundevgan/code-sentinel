@@ -51,7 +51,8 @@
     "onCommand:codeSentinel.fixAll",
     "onCommand:codeSentinel.fixAllWithAi",
     "onCommand:codeSentinel.showFileProblems",
-    "onCommand:codeSentinel.generateJsDoc"
+    "onCommand:codeSentinel.generateJsDoc",
+    "onCommand:codeSentinel.testAiConnection"
   ],
   "contributes": {
     "commands": [
@@ -91,6 +92,11 @@
       {
         "command": "codeSentinel.clearApiKey",
         "title": "Clear AI API Key",
+        "category": "Code Sentinel"
+      },
+      {
+        "command": "codeSentinel.testAiConnection",
+        "title": "Test AI Connection",
         "category": "Code Sentinel"
       },
       {

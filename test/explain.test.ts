@@ -165,7 +165,7 @@ describe("AI explain", () => {
     const started = Date.now();
     await assert.rejects(
       () => explainFunction({ target, settings, cache: new ExplainCache(), fetchImpl: hanging, timeoutMs: 40 }),
-      /went over/,
+      /No response from generativelanguage\.googleapis\.com for model gemini-2\.5-flash/,
     );
     assert.ok(Date.now() - started < 1_000);
 
