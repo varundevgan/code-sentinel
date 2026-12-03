@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { AI_SECRET_KEY, readConfig } from "../config";
-import { ExplainCache, EXPLAIN_TIMEOUT_MS, explainFunction, type ExplainTarget } from "../hover/explain";
+import { AiHttpError } from "../ai/endpoint";
+import { ExplainCache, explainFunction, type ExplainTarget } from "../hover/explain";
 import { renderAiPanel, type AiPanelStatus } from "../hover/tabs";
 import { errorMessage } from "../util";
 
@@ -11,6 +12,7 @@ export class AiHoverPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
   private current: ExplainTarget | undefined;
   private request = 0;
+  private ticker: ReturnType<typeof setInterval> | undefined;
 
   constructor(
     private readonly secrets: Pick<vscode.SecretStorage, "get">,
@@ -25,6 +27,7 @@ export class AiHoverPanel implements vscode.Disposable {
     panel.reveal(vscode.ViewColumn.Beside, true);
     const cached = force ? undefined : this.cache.get(target.body);
     if (cached) {
+      this.stopTicker();
       this.render(target.name, "ready", cached);
       return;
     }
@@ -60,8 +63,16 @@ export class AiHoverPanel implements vscode.Disposable {
   }
 
   private async load(target: ExplainTarget, request: number, force: boolean): Promise<void> {
-    this.render(target.name, "loading");
+    const started = Date.now();
+    this.stopTicker();
+    this.render(target.name, "loading", undefined, undefined, 0);
+    this.ticker = setInterval(() => {
+      if (request !== this.request) return;
+      const elapsed = Math.floor((Date.now() - started) / 1000);
+      this.render(target.name, "loading", undefined, undefined, elapsed);
+    }, 1000);
     if (!readConfig().hoverExplain) {
+      this.stopTicker();
       this.render(target.name, "off");
       return;
     }
@@ -69,6 +80,7 @@ export class AiHoverPanel implements vscode.Disposable {
       const apiKey = await readApiKey(this.secrets);
       if (request !== this.request) return;
       if (!apiKey) {
+        this.stopTicker();
         this.render(target.name, "no-key");
         return;
       }
@@ -78,26 +90,43 @@ export class AiHoverPanel implements vscode.Disposable {
         target,
         settings: { apiKey, baseUrl: config.aiBaseUrl, model: config.aiModel },
         cache: this.cache,
-        timeoutMs: EXPLAIN_TIMEOUT_MS,
+        timeoutMs: config.aiTimeoutMs,
         bypassCache: force,
+        log: (line) => this.output?.appendLine(line),
       });
       if (request !== this.request) return;
+      this.stopTicker();
       this.render(target.name, "ready", summary);
     } catch (error) {
       if (request !== this.request) return;
-      const reason = errorMessage(error);
-      this.output?.appendLine(`AI explanation unavailable for ${target.name}: ${reason}`);
-      this.render(target.name, "error", undefined, reason);
+      this.stopTicker();
+      this.logFailure(target.name, error);
+      this.render(target.name, "error", undefined, errorMessage(error));
     }
   }
 
-  private render(name: string, status: AiPanelStatus, summary?: string, error?: string): void {
+  private logFailure(name: string, error: unknown): void {
+    if (error instanceof AiHttpError) {
+      this.output?.appendLine(`AI explanation failed for ${name}: HTTP ${error.status} ${error.url} model ${error.model}`);
+      this.output?.appendLine(error.body.slice(0, 800));
+      return;
+    }
+    this.output?.appendLine(`AI explanation unavailable for ${name}: ${errorMessage(error)}`);
+  }
+
+  private render(name: string, status: AiPanelStatus, summary?: string, error?: string, elapsedSeconds?: number): void {
     const panel = this.panel;
     if (!panel) return;
-    panel.webview.html = renderAiPanel({ name, status, summary, error, nonce: `${Date.now()}` });
+    panel.webview.html = renderAiPanel({ name, status, summary, error, nonce: `${Date.now()}`, elapsedSeconds });
+  }
+
+  private stopTicker(): void {
+    if (this.ticker) clearInterval(this.ticker);
+    this.ticker = undefined;
   }
 
   dispose(): void {
+    this.stopTicker();
     this.panel?.dispose();
     this.panel = undefined;
   }

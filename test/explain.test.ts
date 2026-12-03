@@ -165,7 +165,7 @@ describe("AI explain", () => {
     const started = Date.now();
     await assert.rejects(
       () => explainFunction({ target, settings, cache: new ExplainCache(), fetchImpl: hanging, timeoutMs: 40 }),
-      /timed out/,
+      /went over/,
     );
     assert.ok(Date.now() - started < 1_000);
 

@@ -31,6 +31,7 @@ export interface SentinelConfig {
   testFramework: "node" | "jest" | "vitest";
   aiBaseUrl: string;
   aiModel: string;
+  aiTimeoutMs: number;
   pythonEnabled: boolean;
   pythonHover: boolean;
   pythonTesting: boolean;
@@ -71,6 +72,7 @@ export function readConfig(): SentinelConfig {
     testFramework: testFramework(config.get("testing.framework")),
     aiBaseUrl: asNonEmptyString(config.get("ai.baseUrl"), "https://api.openai.com/v1"),
     aiModel: asNonEmptyString(config.get("ai.model"), "gpt-4o-mini"),
+    aiTimeoutMs: clampNumber(config.get("ai.timeoutMs"), 30_000, 1_000, 180_000),
     pythonEnabled: asBoolean(config.get("python.enabled"), true),
     pythonHover: asBoolean(config.get("python.hover"), true),
     pythonTesting: asBoolean(config.get("python.testing"), true),

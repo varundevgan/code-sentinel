@@ -176,7 +176,7 @@ If the request fails or the response is not usable JSON, Code Sentinel says so i
 
 Hovering a function, in JavaScript, TypeScript, or Python, shows the docs in the hover and a link, **Open AI Explanation**. VS Code cannot swap the contents of an open hover, so the link does not try to. It opens one side panel, **AI Explanation**, for that function. The panel shows Loading, then the summary, or a short error and a **Retry** button. The same panel is reused and updated in place. Nothing about that request depends on the hover opening again.
 
-The hover itself stays on the docs. `codeSentinel.hover.defaultTab` chooses the order. `explanation` (the default) puts the JSDoc, docstring, or signature hint first. `ai` puts a cached summary first, then the same docs. After a summary has been generated, the next hover includes it inline, so you do not have to open the panel again to read it. The request runs only when you open the panel, including for functions that already have JSDoc. A missing API key is explained in the panel. Failures are also written to the Code Sentinel output channel. Gemini requests set `reasoning_effort` to `none`. Turn the link off with `codeSentinel.hover.explain`.
+The hover itself stays on the docs. `codeSentinel.hover.defaultTab` chooses the order. `explanation` (the default) puts the JSDoc, docstring, or signature hint first. `ai` puts a cached summary first, then the same docs. After a summary has been generated, the next hover includes it inline, so you do not have to open the panel again to read it. The request runs only when you open the panel, including for functions that already have JSDoc. It waits up to `codeSentinel.ai.timeoutMs` (30 seconds by default). The hover does not wait. The panel counts the seconds while it loads. A missing API key, a rejected key, a rate limit, and a missing model are each described in the panel. The output channel also gets the HTTP status and response body. The request URL is your base URL plus `/chat/completions`, with no extra `/v1`. The model is sent as `gemini-2.5-flash`, without a `models/` prefix. Gemini is asked to skip thinking with `reasoning_effort` set to `none`. If that field comes back as not found, the same request is sent once without it. Turn the link off with `codeSentinel.hover.explain`.
 
 Each case runs in a fresh `vm` context inside a child process. The parent kills the process when the time limit is hit, so `while (true) {}` cannot hang the editor. The context has the usual built-ins and a `require()` that throws. It is a guard against accidents, not a sandbox you should trust with hostile code.
 
@@ -232,7 +232,8 @@ test("inside the range", () => {
 | `codeSentinel.testing.framework` | `node` | `node` (node:test/assert), `jest`, or `vitest`. |
 | `codeSentinel.statusBar.enabled` | `true` | Status bar summary. |
 | `codeSentinel.ai.baseUrl` | `https://api.openai.com/v1` | OpenAI-compatible origin. |
-| `codeSentinel.ai.model` | `gpt-4o-mini` | Model name. |
+| `codeSentinel.ai.model` | `gpt-4o-mini` | Model name. Gemini: `gemini-2.5-flash`, without `models/`. |
+| `codeSentinel.ai.timeoutMs` | `30000` | How long the AI Explanation panel waits. The hover does not wait. |
 | `codeSentinel.python.enabled` | `true` | Python syntax, complexity, and security diagnostics. |
 | `codeSentinel.python.hover` | `true` | Docstrings and docs.python.org links. |
 | `codeSentinel.python.testing` | `true` | Quick tests for top-level Python functions. |

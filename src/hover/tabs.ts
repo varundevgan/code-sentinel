@@ -58,10 +58,13 @@ export function renderFunctionHover(input: {
 
 export type AiPanelStatus = "loading" | "ready" | "error" | "no-key" | "off";
 
-export function renderAiPanel(input: { name: string; status: AiPanelStatus; summary?: string; error?: string; nonce: string }): string {
+export function renderAiPanel(input: { name: string; status: AiPanelStatus; summary?: string; error?: string; nonce: string; elapsedSeconds?: number }): string {
   const title = escapeHtml(input.name || "Function");
   let body = "<p>Hover a function name and choose Open AI Explanation.</p>";
-  if (input.status === "loading") body = `<p>Loading explanation for <strong>${title}</strong>…</p>`;
+  if (input.status === "loading") {
+    const elapsed = input.elapsedSeconds && input.elapsedSeconds > 0 ? ` ${input.elapsedSeconds}s` : "";
+    body = `<p>Loading explanation for <strong>${title}</strong>…${elapsed}</p>`;
+  }
   else if (input.status === "ready") body = `<h2>${title}</h2><p>${escapeHtml(input.summary?.trim() || "The model did not return an explanation.")}</p>`;
   else if (input.status === "no-key") body = `<p>Set an AI API key with <strong>Code Sentinel: Set AI API Key</strong>, then choose Retry.</p>`;
   else if (input.status === "off") body = "<p>AI explanations are turned off.</p>";

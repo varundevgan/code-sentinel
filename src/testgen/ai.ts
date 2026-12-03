@@ -1,3 +1,4 @@
+import { chatCompletionsUrl, chatModelName } from "../ai/endpoint";
 import type { ParamInfo, TestAssertion, TestCase } from "../types";
 import { errorMessage } from "../util";
 
@@ -32,8 +33,7 @@ export async function generateAiCases(input: {
   fetchImpl?: typeof fetch;
 }): Promise<AiGeneration> {
   const fetchImpl = input.fetchImpl ?? fetch;
-  const base = input.settings.baseUrl.replace(/\/+$/, "");
-  const url = `${base}/chat/completions`;
+  const url = chatCompletionsUrl(input.settings.baseUrl);
   const response = await fetchImpl(url, {
     method: "POST",
     headers: {
@@ -41,7 +41,7 @@ export async function generateAiCases(input: {
       Authorization: `Bearer ${input.settings.apiKey}`,
     },
     body: JSON.stringify({
-      model: input.settings.model,
+      model: chatModelName(input.settings.model),
       temperature: 0,
       max_tokens: 800,
       messages: [

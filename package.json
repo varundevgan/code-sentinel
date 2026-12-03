@@ -305,7 +305,14 @@
         "codeSentinel.ai.model": {
           "type": "string",
           "default": "gpt-4o-mini",
-          "description": "Model name sent to the OpenAI-compatible chat completions API."
+          "description": "Model name sent to the OpenAI-compatible chat completions API. For Gemini use gemini-2.5-flash, without a models/ prefix."
+        },
+        "codeSentinel.ai.timeoutMs": {
+          "type": "number",
+          "default": 30000,
+          "minimum": 1000,
+          "maximum": 180000,
+          "description": "How long the AI Explanation panel waits for the model. The hover itself does not wait."
         },
         "codeSentinel.python.enabled": {
           "type": "boolean",

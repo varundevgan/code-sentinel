@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import * as ts from "typescript";
+import { AiHttpError, chatCompletionsUrl, chatModelName, isGeminiTarget, userMessageForAiFailure } from "../ai/endpoint";
 import { collectPythonFunctions } from "../python/scan";
 import type { AiSettings } from "../testgen/ai";
 import { errorMessage } from "../util";
@@ -17,8 +18,8 @@ const SYSTEM_PROMPT = `You explain one function in one or two plain sentences fo
 Return JSON only: {"summary":"..."}
 Do not repeat the source. Do not mention that you are a model.`;
 
-/** The hover promise must settle inside this window. VS Code shows "Loading..." until it does. */
-export const EXPLAIN_TIMEOUT_MS = 8_000;
+/** Used when a caller does not pass its own limit. The panel uses `codeSentinel.ai.timeoutMs`. */
+export const EXPLAIN_TIMEOUT_MS = 30_000;
 
 const SUMMARY_TOKENS = 1024;
 
@@ -105,15 +106,16 @@ export async function explainFunction(input: {
   signal?: AbortSignal;
   timeoutMs?: number;
   bypassCache?: boolean;
+  log?: (line: string) => void;
 }): Promise<string> {
   const cached = input.bypassCache ? undefined : input.cache.get(input.target.body);
   if (cached) return cached;
   if (input.signal?.aborted) throw new Error("Hover was cancelled.");
   const timeoutMs = input.timeoutMs ?? EXPLAIN_TIMEOUT_MS;
   const summary = await withDeadline(
-    requestExplanation(input.target, input.settings, input.fetchImpl ?? fetch, input.signal, timeoutMs),
+    requestExplanation(input.target, input.settings, input.fetchImpl ?? fetch, input.signal, timeoutMs, input.log),
     timeoutMs,
-    `AI explanation timed out after ${Math.round(timeoutMs / 1000)} seconds.`,
+    userMessageForAiFailure({ timedOut: true, timeoutMs }),
   );
   input.cache.set(input.target.body, summary);
   return summary;
@@ -139,8 +141,11 @@ async function requestExplanation(
   fetchImpl: typeof fetch,
   parentSignal: AbortSignal | undefined,
   timeoutMs: number,
+  log?: (line: string) => void,
 ): Promise<string> {
-  const base = settings.baseUrl.replace(/\/+$/, "");
+  const url = chatCompletionsUrl(settings.baseUrl);
+  const model = chatModelName(settings.model);
+  const gemini = isGeminiTarget({ baseUrl: settings.baseUrl, model });
   const controller = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => {
@@ -150,30 +155,30 @@ async function requestExplanation(
   const onAbort = (): void => controller.abort();
   if (parentSignal?.aborted) controller.abort();
   else parentSignal?.addEventListener("abort", onAbort);
+  const post = (disableThinking: boolean) =>
+    postChat({ target, settings, model, url, fetchImpl, signal: controller.signal, disableThinking });
   try {
-    const response = await fetchImpl(`${base}/chat/completions`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${settings.apiKey}`,
-      },
-      body: JSON.stringify(requestBody(target, settings)),
-      signal: controller.signal,
-    });
-    const body = await response.text();
-    if (!response.ok) {
-      throw new Error(`AI request failed (${response.status} ${response.statusText}): ${redact(body.slice(0, 180), settings.apiKey)}`);
+    let result = await post(gemini);
+    if (!result.ok && gemini && result.sentThinking && (result.status === 400 || result.status === 404)) {
+      log?.(`Gemini rejected reasoning_effort=none (${result.status}). Retrying without it.`);
+      log?.(`${url} ${model}`);
+      log?.(redact(result.body.slice(0, 800), settings.apiKey));
+      result = await post(false);
     }
-    let payload: unknown;
-    try {
-      payload = JSON.parse(body);
-    } catch {
-      throw new Error("AI response was not JSON.");
+    if (!result.ok) {
+      const failure = new AiHttpError(
+        userMessageForAiFailure({ status: result.status, url, model, gemini }),
+        result.status,
+        result.body,
+        url,
+        model,
+      );
+      throw failure;
     }
-    return parseExplanation(messageText(payload), settings.apiKey);
+    return result.summary;
   } catch (error) {
     if (parentSignal?.aborted) throw new Error("Hover was cancelled.");
-    if (timedOut || isAbortError(error)) throw new Error(`AI explanation timed out after ${Math.round(timeoutMs / 1000)} seconds.`);
+    if (timedOut || isAbortError(error)) throw new Error(userMessageForAiFailure({ timedOut: true, timeoutMs }));
     throw error;
   } finally {
     clearTimeout(timer);
@@ -181,9 +186,39 @@ async function requestExplanation(
   }
 }
 
-function requestBody(target: ExplainTarget, settings: AiSettings): Record<string, unknown> {
+async function postChat(input: {
+  target: ExplainTarget;
+  settings: AiSettings;
+  model: string;
+  url: string;
+  fetchImpl: typeof fetch;
+  signal: AbortSignal;
+  disableThinking: boolean;
+}): Promise<{ ok: true; summary: string; sentThinking: boolean } | { ok: false; status: number; body: string; sentThinking: boolean }> {
+  const sentThinking = input.disableThinking;
+  const response = await input.fetchImpl(input.url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${input.settings.apiKey}`,
+    },
+    body: JSON.stringify(requestBody(input.target, input.model, sentThinking)),
+    signal: input.signal,
+  });
+  const body = await response.text();
+  if (!response.ok) return { ok: false, status: response.status, body, sentThinking };
+  let payload: unknown;
+  try {
+    payload = JSON.parse(body);
+  } catch {
+    throw new Error("AI response was not JSON.");
+  }
+  return { ok: true, summary: parseExplanation(messageText(payload), input.settings.apiKey), sentThinking };
+}
+
+function requestBody(target: ExplainTarget, model: string, disableThinking: boolean): Record<string, unknown> {
   const body: Record<string, unknown> = {
-    model: settings.model,
+    model,
     temperature: 0,
     max_tokens: SUMMARY_TOKENS,
     messages: [
@@ -191,13 +226,8 @@ function requestBody(target: ExplainTarget, settings: AiSettings): Record<string
       { role: "user", content: userPrompt(target) },
     ],
   };
-  // Gemini 2.5 spends max_tokens on hidden thinking. A 200-token budget then comes back with an empty content field, and the request can sit open until thinking finishes.
-  if (usesGemini(settings)) body.reasoning_effort = "none";
+  if (disableThinking) body.reasoning_effort = "none";
   return body;
-}
-
-function usesGemini(settings: AiSettings): boolean {
-  return /gemini/i.test(settings.model) || /generativelanguage\.googleapis\.com/i.test(settings.baseUrl);
 }
 
 function userPrompt(target: ExplainTarget): string {

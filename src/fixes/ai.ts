@@ -1,3 +1,4 @@
+import { chatCompletionsUrl, chatModelName } from "../ai/endpoint";
 import type { AiSettings } from "../testgen/ai";
 import { errorMessage } from "../util";
 import type { FixDiagnostic, SourceEdit } from "./edits";
@@ -15,15 +16,14 @@ export async function requestAiFix(input: {
   fetchImpl?: typeof fetch;
 }): Promise<SourceEdit> {
   const fetchImpl = input.fetchImpl ?? fetch;
-  const base = input.settings.baseUrl.replace(/\/+$/, "");
-  const response = await fetchImpl(`${base}/chat/completions`, {
+  const response = await fetchImpl(chatCompletionsUrl(input.settings.baseUrl), {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${input.settings.apiKey}`,
     },
     body: JSON.stringify({
-      model: input.settings.model,
+      model: chatModelName(input.settings.model),
       temperature: 0,
       max_tokens: 1200,
       messages: [
