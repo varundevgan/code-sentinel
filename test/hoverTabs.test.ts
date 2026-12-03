@@ -76,7 +76,7 @@ describe("hover tabs", () => {
     const cache = new ExplainCache();
     const summary = await explainFunction({
       target,
-      settings: { apiKey: "key", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-flash" },
+      settings: { apiKey: "key", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-3.5-flash-lite" },
       cache,
       fetchImpl,
     });

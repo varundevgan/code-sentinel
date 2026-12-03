@@ -172,13 +172,8 @@ async function requestExplanation(
     modelScope,
   });
   if (result.status < 200 || result.status >= 300) {
-    throw new AiHttpError(
-      userMessageForAiFailure({ status: result.status, url, model, gemini }),
-      result.status,
-      redact(result.text, settings.apiKey),
-      url,
-      model,
-    );
+    const body = redact(result.text, settings.apiKey);
+    throw new AiHttpError(userMessageForAiFailure({ status: result.status, url, model, gemini, body }), result.status, body, url, model);
   }
   let payload: unknown;
   try {

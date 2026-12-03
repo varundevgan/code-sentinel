@@ -47,6 +47,7 @@ export async function testAiConnection(input: {
         url,
         model,
         gemini: isGeminiTarget({ baseUrl: input.settings.baseUrl, model }),
+        body: result.text,
       });
       return {
         ok: false,

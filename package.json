@@ -311,7 +311,7 @@
         "codeSentinel.ai.model": {
           "type": "string",
           "default": "gpt-4o-mini",
-          "description": "Model name sent to the OpenAI-compatible chat completions API. For Gemini use gemini-2.5-flash, without a models/ prefix."
+          "description": "Model name sent to the OpenAI-compatible chat completions API. For Gemini use gemini-3.5-flash-lite, without a models/ prefix."
         },
         "codeSentinel.ai.timeoutMs": {
           "type": "number",

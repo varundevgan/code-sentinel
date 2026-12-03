@@ -87,7 +87,7 @@ describe("AI explain", () => {
     assert.ok(target);
     const summary = await explainFunction({
       target,
-      settings: { apiKey: "key", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-flash" },
+      settings: { apiKey: "key", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-3.5-flash-lite" },
       cache: new ExplainCache(),
       fetchImpl,
     });
@@ -131,7 +131,7 @@ describe("AI explain", () => {
     assert.ok(target);
     const summary = await explainFunction({
       target,
-      settings: { apiKey: "key", baseUrl: "https://example.test/v1", model: "gemini-2.5-flash" },
+      settings: { apiKey: "key", baseUrl: "https://example.test/v1", model: "gemini-3.5-flash-lite" },
       cache: new ExplainCache(),
       fetchImpl,
     });
@@ -150,7 +150,7 @@ describe("AI explain", () => {
     const target = findExplainTarget(source, "sample.js", at("clamp"));
     assert.ok(target);
     const cache = new ExplainCache();
-    const settings = { apiKey: "key", baseUrl: "https://example.test/v1", model: "gemini-2.5-flash" };
+    const settings = { apiKey: "key", baseUrl: "https://example.test/v1", model: "gemini-3.5-flash-lite" };
     await assert.rejects(() => explainFunction({ target, settings, cache, fetchImpl }), /token limit/);
     const summary = await explainFunction({ target, settings, cache, fetchImpl });
     assert.equal(summary, "Groups items by a label.");
@@ -161,11 +161,11 @@ describe("AI explain", () => {
     const hanging: typeof fetch = () => new Promise(() => undefined);
     const target = findExplainTarget(source, "sample.js", at("clamp"));
     assert.ok(target);
-    const settings = { apiKey: "key", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-flash" };
+    const settings = { apiKey: "key", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-3.5-flash-lite" };
     const started = Date.now();
     await assert.rejects(
       () => explainFunction({ target, settings, cache: new ExplainCache(), fetchImpl: hanging, timeoutMs: 40 }),
-      /No response from generativelanguage\.googleapis\.com for model gemini-2\.5-flash/,
+      /No response from generativelanguage\.googleapis\.com for model gemini-3\.5-flash-lite/,
     );
     assert.ok(Date.now() - started < 1_000);
 

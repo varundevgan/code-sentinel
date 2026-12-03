@@ -35,7 +35,7 @@ export function responseHost(baseUrl: string): string {
 }
 
 export function noHeadersMessage(baseUrl: string, model: string): string {
-  return `No response from ${responseHost(baseUrl)} for model ${model} - check codeSentinel.ai.model is valid, e.g. gemini-2.5-flash`;
+  return `No response from ${responseHost(baseUrl)} for model ${model} - check codeSentinel.ai.model is valid, e.g. gemini-3.5-flash-lite`;
 }
 
 export async function postChat(input: {
