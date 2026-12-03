@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import * as ts from "typescript";
 import { postChat } from "../ai/chat";
 import { AiHttpError, chatCompletionsUrl, chatModelName, isGeminiTarget, userMessageForAiFailure } from "../ai/endpoint";
+import { readCompletion, streamingDisplay, streamUnsupported } from "../ai/stream";
 import { collectPythonFunctions } from "../python/scan";
 import type { AiSettings } from "../testgen/ai";
 import { errorMessage } from "../util";
@@ -26,6 +27,17 @@ const SUMMARY_TOKENS = 800;
 
 export function isHoverCancellation(error: unknown): boolean {
   return error instanceof Error && error.message === "Hover was cancelled.";
+}
+
+/** The stream failed after some explanation text had already arrived. */
+export class PartialExplanationError extends Error {
+  readonly partial: string;
+
+  constructor(message: string, partial: string) {
+    super(message);
+    this.name = "PartialExplanationError";
+    this.partial = partial;
+  }
 }
 
 /** Builds the hover markdown. A summary replaces the "set an API key" hint. A failure keeps the hint and says why. */
@@ -110,6 +122,7 @@ export async function explainFunction(input: {
   bypassCache?: boolean;
   modelScope?: string;
   log?: (line: string) => void;
+  onDelta?: (text: string) => void;
 }): Promise<string> {
   const cached = input.bypassCache ? undefined : input.cache.get(input.target.body);
   if (cached) return cached;
@@ -124,6 +137,7 @@ export async function explainFunction(input: {
     input.log,
     input.modelScope,
     input.headerTimeoutMs,
+    input.onDelta,
   );
   input.cache.set(input.target.body, summary);
   return summary;
@@ -138,7 +152,12 @@ export function parseExplanation(text: string, secret?: string): string {
   }
   const summary = (parsed as { summary?: unknown }).summary;
   if (typeof summary !== "string" || !summary.trim()) throw new Error("AI explanation is missing a summary.");
+  return cleanSummary(summary, secret);
+}
+
+export function cleanSummary(summary: string, secret?: string): string {
   const cleaned = summary.replace(/\s+/g, " ").trim();
+  if (!cleaned) throw new Error("AI explanation is missing a summary.");
   if (secret && cleaned.includes(secret)) throw new Error("AI explanation included the API key.");
   return cleaned.length > 500 ? `${cleaned.slice(0, 497)}...` : cleaned;
 }
@@ -152,40 +171,110 @@ async function requestExplanation(
   log?: (line: string) => void,
   modelScope?: string,
   headerTimeoutMs?: number,
+  onDelta?: (text: string) => void,
 ): Promise<string> {
   const url = chatCompletionsUrl(settings.baseUrl);
   const model = chatModelName(settings.model);
   const gemini = isGeminiTarget({ baseUrl: settings.baseUrl, model });
-  // Gemini's OpenAI endpoint hangs until the abort when reasoning_effort is set.
-  // Quick tests and JSDoc omit that field and finish, so this request uses the same body.
-  const result = await postChat({
-    url,
-    baseUrl: settings.baseUrl,
-    model,
-    apiKey: settings.apiKey,
-    body: requestBody(target, model),
-    fetchImpl,
-    signal: parentSignal,
-    timeoutMs,
-    headerTimeoutMs,
-    log,
-    modelScope,
-  });
-  if (result.status < 200 || result.status >= 300) {
-    const body = redact(result.text, settings.apiKey);
-    throw new AiHttpError(userMessageForAiFailure({ status: result.status, url, model, gemini, body }), result.status, body, url, model);
-  }
-  let payload: unknown;
   try {
-    payload = JSON.parse(result.text);
-  } catch {
-    throw new Error("AI response was not JSON.");
+    return await requestOnce({ target, settings, fetchImpl, parentSignal, timeoutMs, log, modelScope, headerTimeoutMs, onDelta, url, model, gemini, stream: true });
+  } catch (error) {
+    if (error instanceof AiHttpError && streamUnsupported(error.status, error.body)) {
+      log?.("AI request stream unsupported, retrying without stream");
+      return requestOnce({ target, settings, fetchImpl, parentSignal, timeoutMs, log, modelScope, headerTimeoutMs, onDelta, url, model, gemini, stream: false });
+    }
+    throw error;
   }
-  return parseExplanation(messageText(payload), settings.apiKey);
 }
 
-function requestBody(target: ExplainTarget, model: string): Record<string, unknown> {
-  return {
+async function requestOnce(input: {
+  target: ExplainTarget;
+  settings: AiSettings;
+  fetchImpl: typeof fetch;
+  parentSignal: AbortSignal | undefined;
+  timeoutMs: number;
+  log?: (line: string) => void;
+  modelScope?: string;
+  headerTimeoutMs?: number;
+  onDelta?: (text: string) => void;
+  url: string;
+  model: string;
+  gemini: boolean;
+  stream: boolean;
+}): Promise<string> {
+  let partial = "";
+  let streamed = false;
+  let content = "";
+  let truncated = false;
+  try {
+    // Gemini's OpenAI endpoint hangs until the abort when reasoning_effort is set.
+    // Quick tests and JSDoc omit that field and finish, so this request uses the same body, plus stream.
+    const result = await postChat({
+      url: input.url,
+      baseUrl: input.settings.baseUrl,
+      model: input.model,
+      apiKey: input.settings.apiKey,
+      body: requestBody(input.target, input.model, input.stream),
+      fetchImpl: input.fetchImpl,
+      signal: input.parentSignal,
+      timeoutMs: input.timeoutMs,
+      headerTimeoutMs: input.headerTimeoutMs,
+      log: input.log,
+      modelScope: input.modelScope,
+      readBody: input.stream
+        ? async (response) => {
+            const read = await readCompletion(response, (display) => {
+              partial = display;
+              input.onDelta?.(display);
+            });
+            streamed = read.streamed;
+            content = read.content;
+            truncated = read.truncated;
+            if (!read.streamed) return read.raw;
+            return JSON.stringify({ choices: [{ message: { content: read.content } }] });
+          }
+        : undefined,
+    });
+    if (result.status < 200 || result.status >= 300) {
+      const body = redact(result.text, input.settings.apiKey);
+      throw new AiHttpError(
+        userMessageForAiFailure({ status: result.status, url: input.url, model: input.model, gemini: input.gemini, body }),
+        result.status,
+        body,
+        input.url,
+        input.model,
+      );
+    }
+    return finishSummary(result.text, streamed, content, truncated, input.settings.apiKey);
+  } catch (error) {
+    if (isHoverCancellation(error) || input.parentSignal?.aborted) throw error instanceof Error ? error : new Error("Hover was cancelled.");
+    if (partial.trim()) throw new PartialExplanationError(errorMessage(error), partial);
+    throw error;
+  }
+}
+
+function finishSummary(payloadText: string, streamed: boolean, content: string, truncated: boolean, apiKey: string): string {
+  let payload: unknown;
+  try {
+    payload = JSON.parse(payloadText);
+  } catch {
+    if (streamed && content.trim()) return cleanSummary(streamingDisplay(content), apiKey);
+    throw new Error("AI response was not JSON.");
+  }
+  try {
+    return parseExplanation(messageText(payload), apiKey);
+  } catch (error) {
+    if (truncated) throw new Error("The model used the whole token limit before it wrote a summary.");
+    if (streamed) {
+      const display = streamingDisplay(content);
+      if (display) return cleanSummary(display, apiKey);
+    }
+    throw error;
+  }
+}
+
+function requestBody(target: ExplainTarget, model: string, stream: boolean): Record<string, unknown> {
+  const body: Record<string, unknown> = {
     model,
     temperature: 0,
     max_tokens: SUMMARY_TOKENS,
@@ -194,6 +283,8 @@ function requestBody(target: ExplainTarget, model: string): Record<string, unkno
       { role: "user", content: userPrompt(target) },
     ],
   };
+  if (stream) body.stream = true;
+  return body;
 }
 
 function userPrompt(target: ExplainTarget): string {

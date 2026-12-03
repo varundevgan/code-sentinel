@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 import { modelSettingSource } from "../ai/chat";
 import { AI_SECRET_KEY, readConfig } from "../config";
 import { AiHttpError } from "../ai/endpoint";
-import { ExplainCache, explainFunction, type ExplainTarget } from "../hover/explain";
+import { ExplainCache, explainFunction, PartialExplanationError, type ExplainTarget } from "../hover/explain";
 import { renderAiPanel, type AiPanelStatus } from "../hover/tabs";
 import { errorMessage } from "../util";
 
@@ -14,6 +14,9 @@ export class AiHoverPanel implements vscode.Disposable {
   private current: ExplainTarget | undefined;
   private request = 0;
   private ticker: ReturnType<typeof setInterval> | undefined;
+  private partial = "";
+  private streamMounted = false;
+  private streamReady = false;
 
   constructor(
     private readonly secrets: Pick<vscode.SecretStorage, "get">,
@@ -54,7 +57,13 @@ export class AiHoverPanel implements vscode.Disposable {
       retainContextWhenHidden: true,
     });
     panel.webview.onDidReceiveMessage((message: unknown) => {
-      if (message && typeof message === "object" && (message as { type?: string }).type === "retry") this.retry();
+      if (!message || typeof message !== "object") return;
+      const type = (message as { type?: string }).type;
+      if (type === "retry") this.retry();
+      if (type === "ready" && this.streamMounted) {
+        this.streamReady = true;
+        if (this.partial) void panel.webview.postMessage({ type: "delta", text: this.partial });
+      }
     });
     panel.onDidDispose(() => {
       this.panel = undefined;
@@ -65,6 +74,9 @@ export class AiHoverPanel implements vscode.Disposable {
 
   private async load(target: ExplainTarget, request: number, force: boolean): Promise<void> {
     const started = Date.now();
+    this.partial = "";
+    this.streamMounted = false;
+    this.streamReady = false;
     this.stopTicker();
     this.render(target.name, "loading", undefined, undefined, 0);
     this.ticker = setInterval(() => {
@@ -96,6 +108,7 @@ export class AiHoverPanel implements vscode.Disposable {
         bypassCache: force,
         modelScope,
         log: (line) => this.output?.appendLine(line),
+        onDelta: (text) => this.showDelta(target.name, request, text),
       });
       if (request !== this.request) return;
       this.stopTicker();
@@ -104,8 +117,22 @@ export class AiHoverPanel implements vscode.Disposable {
       if (request !== this.request) return;
       this.stopTicker();
       this.logFailure(target.name, error);
-      this.render(target.name, "error", undefined, errorMessage(error));
+      const partial = error instanceof PartialExplanationError ? error.partial : "";
+      this.render(target.name, "error", partial || undefined, errorMessage(error));
     }
+  }
+
+  private showDelta(name: string, request: number, text: string): void {
+    if (request !== this.request) return;
+    this.partial = text;
+    if (!this.streamMounted) {
+      this.streamMounted = true;
+      this.streamReady = false;
+      this.stopTicker();
+      this.render(name, "streaming", text);
+      return;
+    }
+    if (this.streamReady) void this.panel?.webview.postMessage({ type: "delta", text });
   }
 
   private logFailure(name: string, error: unknown): void {

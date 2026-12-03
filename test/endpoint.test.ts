@@ -35,7 +35,7 @@ describe("AI endpoint", () => {
     const fetchImpl: typeof fetch = (_input, init) => {
       calls += 1;
       const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-      if ("reasoning_effort" in body || body.stream === true) {
+      if ("reasoning_effort" in body) {
         return new Promise((_resolve, reject) => {
           init?.signal?.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
         });
@@ -44,6 +44,8 @@ describe("AI endpoint", () => {
       assert.equal(body.model, "gemini-3.5-flash-lite");
       assert.equal(body.max_tokens, 800);
       assert.equal(body.temperature, 0);
+      assert.equal(body.stream, true);
+      assert.equal(body.reasoning_effort, undefined);
       return Promise.resolve(new Response(JSON.stringify({ choices: [{ message: { content: '{"summary":"Keeps a number in range."}' } }] }), { status: 200 }));
     };
     const summary = await explainFunction({

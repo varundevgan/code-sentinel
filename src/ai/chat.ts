@@ -50,6 +50,8 @@ export async function postChat(input: {
   headerTimeoutMs?: number;
   log?: (line: string) => void;
   modelScope?: string;
+  /** Replaces `response.text()` after a successful status. Error bodies are still read as text. */
+  readBody?: (response: Response) => Promise<string>;
 }): Promise<{ status: number; text: string; elapsedMs: number }> {
   const fetchImpl = input.fetchImpl ?? fetch;
   const controller = new AbortController();
@@ -93,7 +95,7 @@ export async function postChat(input: {
         },
       );
     });
-    const read = response.text();
+    const read = response.ok && input.readBody ? input.readBody(response) : response.text();
     void read.then(
       () => undefined,
       () => undefined,
