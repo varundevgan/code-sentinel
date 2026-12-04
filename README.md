@@ -170,13 +170,13 @@ Cases are chosen from the parameter names and from JSDoc or TypeScript types. `c
 
 **Code Sentinel: Set AI API Key** stores the key in VS Code Secret Storage. It is not written to `settings.json`. Requests go to `{baseUrl}/chat/completions` with `Authorization: Bearer …`. The defaults are `https://api.openai.com/v1` and `gpt-4o-mini`. Point the base URL at any OpenAI-compatible server.
 
-If the request fails or the response is not usable JSON, Code Sentinel says so in the output channel and falls back to the heuristic cases.
+If the request fails or the response is not usable JSON, Code Sentinel says so in the output channel and falls back to the heuristic cases. **Code Sentinel: Test AI Connection** sends a short request and reports the HTTP status, the model, and how long it took.
 
 ### Explain on hover
 
-Hovering a function name, or a call to one, can add a **What it does** summary from the same API. The summary is cached by a hash of the function body, so hovering the declaration and a call to that same function reuses one answer. A call whose body is not in the file, such as `Math.max`, is cached by the callee text instead.
+Hovering a function, in JavaScript, TypeScript, or Python, shows the docs in the hover and a link, **Open AI Explanation**. VS Code cannot swap the contents of an open hover, so the link does not try to. It opens one side panel, **AI Explanation**, for that function. While the model writes, the explanation appears in the panel word by word, with a blinking cursor at the end. The panel uses server-sent events (`stream: true`). If a provider rejects streaming, the same request is sent once more without it and the finished explanation appears when it arrives. A short error and a **Retry** button still show when the request fails, and any text already on screen stays there. The same panel is reused and updated in place. Nothing about that request depends on the hover opening again.
 
-The card waits up to 8 seconds. VS Code shows "Loading..." during that wait, then the same hover shows the summary. For a Gemini model, or the Gemini OpenAI-compatible URL, the request sets `reasoning_effort` to `none` and allows 1024 tokens, so thinking does not consume the budget before the summary is written. If the request fails or times out, the card keeps the JSDoc or the signature hint and adds `AI explanation unavailable: …`. That reason is also written to the Code Sentinel output channel. Without an API key, the hover stays the JSDoc or the signature hint. Turn the summary off with `codeSentinel.hover.explain` and leave the rest of hover on.
+The hover itself stays on the docs. `codeSentinel.hover.defaultTab` chooses the order. `explanation` (the default) puts the JSDoc, docstring, or signature hint first. `ai` puts a cached summary first, then the same docs. After a summary has been generated, the next hover includes it inline, so you do not have to open the panel again to read it. The request runs only when you open the panel, including for functions that already have JSDoc. If no response headers arrive within 10 seconds, the panel stops and says `No response from <host> for model <model> - check codeSentinel.ai.model is valid, e.g. gemini-3.5-flash-lite`. Reading the body still waits up to `codeSentinel.ai.timeoutMs` (30 seconds by default). The hover does not wait. The panel counts the seconds while it loads. A missing API key, a rejected key, a rate limit, and a missing model are each described in the panel. A 404 that names a replacement model shows Google's message, shortened if it is long. The output channel logs the request start, then the HTTP status and duration, or `no HTTP status` when the server never answers. A hang also logs whether `codeSentinel.ai.model` came from user or workspace settings. The request URL is your base URL plus `/chat/completions`, with no extra `/v1`. The model is sent as `gemini-3.5-flash-lite`, without a `models/` prefix. The body matches a quick test: model, temperature, `max_tokens`, and messages. The explanation request also sets `stream` to true. `reasoning_effort` is not sent, because Gemini's OpenAI endpoint hangs on that field until the time limit. Turn the link off with `codeSentinel.hover.explain`.
 
 Each case runs in a fresh `vm` context inside a child process. The parent kills the process when the time limit is hit, so `while (true) {}` cannot hang the editor. The context has the usual built-ins and a `require()` that throws. It is a guard against accidents, not a sandbox you should trust with hostile code.
 
@@ -223,7 +223,8 @@ test("inside the range", () => {
 | `codeSentinel.actions.statusItems` | `true` | Status bar count, **N fixable**, hidden at zero. |
 | `codeSentinel.actions.topCodeLens` | `true` | The Fix all CodeLens on the first line. Per-function Add JSDoc stays either way. |
 | `codeSentinel.hover.enabled` | `true` | Hover cards. |
-| `codeSentinel.hover.explain` | `true` | Plain-English function summary when an API key is saved. Cached by function body. |
+| `codeSentinel.hover.explain` | `true` | Allow **Open AI Explanation**. The request runs in a side panel, not by rebuilding the hover. |
+| `codeSentinel.hover.defaultTab` | `explanation` | `explanation` leads with the docs. `ai` leads with a cached summary, then the docs. |
 | `codeSentinel.testing.enabled` | `true` | CodeLens and test commands. |
 | `codeSentinel.testing.timeoutMs` | `2000` | Per-case time limit. |
 | `codeSentinel.testing.maxCases` | `6` | Generated cases. `@example` cases are extra. |
@@ -231,7 +232,8 @@ test("inside the range", () => {
 | `codeSentinel.testing.framework` | `node` | `node` (node:test/assert), `jest`, or `vitest`. |
 | `codeSentinel.statusBar.enabled` | `true` | Status bar summary. |
 | `codeSentinel.ai.baseUrl` | `https://api.openai.com/v1` | OpenAI-compatible origin. |
-| `codeSentinel.ai.model` | `gpt-4o-mini` | Model name. |
+| `codeSentinel.ai.model` | `gpt-4o-mini` | Model name. Gemini: `gemini-3.5-flash-lite`, without `models/`. |
+| `codeSentinel.ai.timeoutMs` | `30000` | How long the panel waits for the response body. Missing headers stop after 10 seconds. |
 | `codeSentinel.python.enabled` | `true` | Python syntax, complexity, and security diagnostics. |
 | `codeSentinel.python.hover` | `true` | Docstrings and docs.python.org links. |
 | `codeSentinel.python.testing` | `true` | Quick tests for top-level Python functions. |

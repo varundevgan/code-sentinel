@@ -6,6 +6,7 @@ export interface SentinelConfig {
   analysisEnabled: boolean;
   hoverEnabled: boolean;
   hoverExplain: boolean;
+  hoverDefaultTab: "explanation" | "ai";
   testingEnabled: boolean;
   statusBarEnabled: boolean;
   debounceMs: number;
@@ -30,6 +31,7 @@ export interface SentinelConfig {
   testFramework: "node" | "jest" | "vitest";
   aiBaseUrl: string;
   aiModel: string;
+  aiTimeoutMs: number;
   pythonEnabled: boolean;
   pythonHover: boolean;
   pythonTesting: boolean;
@@ -47,6 +49,7 @@ export function readConfig(): SentinelConfig {
     analysisEnabled: asBoolean(config.get("analysis.enabled"), true),
     hoverEnabled: asBoolean(config.get("hover.enabled"), true),
     hoverExplain: asBoolean(config.get("hover.explain"), true),
+    hoverDefaultTab: config.get("hover.defaultTab") === "ai" ? "ai" : "explanation",
     testingEnabled: asBoolean(config.get("testing.enabled"), true),
     statusBarEnabled: asBoolean(config.get("statusBar.enabled"), true),
     debounceMs: clampNumber(config.get("analysis.debounceMs"), 400, 50, 5000),
@@ -69,6 +72,7 @@ export function readConfig(): SentinelConfig {
     testFramework: testFramework(config.get("testing.framework")),
     aiBaseUrl: asNonEmptyString(config.get("ai.baseUrl"), "https://api.openai.com/v1"),
     aiModel: asNonEmptyString(config.get("ai.model"), "gpt-4o-mini"),
+    aiTimeoutMs: clampNumber(config.get("ai.timeoutMs"), 30_000, 1_000, 180_000),
     pythonEnabled: asBoolean(config.get("python.enabled"), true),
     pythonHover: asBoolean(config.get("python.hover"), true),
     pythonTesting: asBoolean(config.get("python.testing"), true),

@@ -1,3 +1,4 @@
+import { chatCompletionsUrl, chatModelName } from "../ai/endpoint";
 import type { ExampleCase, TestCase } from "../types";
 import type { AiSettings } from "../testgen/ai";
 import { errorMessage } from "../util";
@@ -69,12 +70,11 @@ export async function buildPythonPlan(input: {
 
 async function generatePythonCases(input: { fn: PyFunction; settings: AiSettings; maxCases: number; fetchImpl?: typeof fetch }): Promise<TestCase[]> {
   const fetchImpl = input.fetchImpl ?? fetch;
-  const base = input.settings.baseUrl.replace(/\/+$/, "");
-  const response = await fetchImpl(`${base}/chat/completions`, {
+  const response = await fetchImpl(chatCompletionsUrl(input.settings.baseUrl), {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${input.settings.apiKey}` },
     body: JSON.stringify({
-      model: input.settings.model,
+      model: chatModelName(input.settings.model),
       temperature: 0,
       max_tokens: 800,
       messages: [

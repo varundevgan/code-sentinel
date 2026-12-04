@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
 import * as ts from "typescript";
+import { postChat } from "../ai/chat";
+import { AiHttpError, chatCompletionsUrl, chatModelName, isGeminiTarget, userMessageForAiFailure } from "../ai/endpoint";
+import { readCompletion, streamingDisplay, streamUnsupported } from "../ai/stream";
+import { collectPythonFunctions } from "../python/scan";
 import type { AiSettings } from "../testgen/ai";
 import { errorMessage } from "../util";
 
@@ -16,13 +20,24 @@ const SYSTEM_PROMPT = `You explain one function in one or two plain sentences fo
 Return JSON only: {"summary":"..."}
 Do not repeat the source. Do not mention that you are a model.`;
 
-/** The hover promise must settle inside this window. VS Code shows "Loading..." until it does. */
-export const EXPLAIN_TIMEOUT_MS = 8_000;
+/** Used when a caller does not pass its own limit. The panel uses `codeSentinel.ai.timeoutMs`. */
+export const EXPLAIN_TIMEOUT_MS = 30_000;
 
-const SUMMARY_TOKENS = 1024;
+const SUMMARY_TOKENS = 800;
 
 export function isHoverCancellation(error: unknown): boolean {
   return error instanceof Error && error.message === "Hover was cancelled.";
+}
+
+/** The stream failed after some explanation text had already arrived. */
+export class PartialExplanationError extends Error {
+  readonly partial: string;
+
+  constructor(message: string, partial: string) {
+    super(message);
+    this.name = "PartialExplanationError";
+    this.partial = partial;
+  }
 }
 
 /** Builds the hover markdown. A summary replaces the "set an API key" hint. A failure keeps the hint and says why. */
@@ -49,6 +64,29 @@ export class ExplainCache {
   set(body: string, summary: string): void {
     this.values.set(hashFunctionBody(body), summary);
   }
+}
+
+export function findPythonExplainTarget(source: string, offset: number): ExplainTarget | undefined {
+  const functions = collectPythonFunctions(source);
+  const declared = functions.find((fn) => offset >= fn.nameStart && offset < fn.nameStart + fn.name.length);
+  if (declared) {
+    return { name: declared.name, body: declared.source, hasBody: true, start: declared.nameStart, length: declared.name.length };
+  }
+  const word = readWord(source, offset);
+  if (!word || !/^\s*\(/.test(source.slice(word.end))) return undefined;
+  const called = functions.find((fn) => fn.name === word.text);
+  if (called) return { name: called.name, body: called.source, hasBody: true, start: word.start, length: word.text.length };
+  return { name: word.text, body: word.text, hasBody: false, start: word.start, length: word.text.length };
+}
+
+function readWord(source: string, offset: number): { text: string; start: number; end: number } | undefined {
+  if (offset < 0 || offset > source.length) return undefined;
+  let start = offset;
+  let end = offset;
+  while (start > 0 && /[A-Za-z0-9_]/.test(source[start - 1] ?? "")) start -= 1;
+  while (end < source.length && /[A-Za-z0-9_]/.test(source[end] ?? "")) end += 1;
+  if (end === start || !/[A-Za-z_]/.test(source[start] ?? "")) return undefined;
+  return { text: source.slice(start, end), start, end };
 }
 
 export function findExplainTarget(source: string, fileName: string, offset: number): ExplainTarget | undefined {
@@ -80,15 +118,26 @@ export async function explainFunction(input: {
   fetchImpl?: typeof fetch;
   signal?: AbortSignal;
   timeoutMs?: number;
+  headerTimeoutMs?: number;
+  bypassCache?: boolean;
+  modelScope?: string;
+  log?: (line: string) => void;
+  onDelta?: (text: string) => void;
 }): Promise<string> {
-  const cached = input.cache.get(input.target.body);
+  const cached = input.bypassCache ? undefined : input.cache.get(input.target.body);
   if (cached) return cached;
   if (input.signal?.aborted) throw new Error("Hover was cancelled.");
   const timeoutMs = input.timeoutMs ?? EXPLAIN_TIMEOUT_MS;
-  const summary = await withDeadline(
-    requestExplanation(input.target, input.settings, input.fetchImpl ?? fetch, input.signal, timeoutMs),
+  const summary = await requestExplanation(
+    input.target,
+    input.settings,
+    input.fetchImpl ?? fetch,
+    input.signal,
     timeoutMs,
-    `AI explanation timed out after ${Math.round(timeoutMs / 1000)} seconds.`,
+    input.log,
+    input.modelScope,
+    input.headerTimeoutMs,
+    input.onDelta,
   );
   input.cache.set(input.target.body, summary);
   return summary;
@@ -103,7 +152,12 @@ export function parseExplanation(text: string, secret?: string): string {
   }
   const summary = (parsed as { summary?: unknown }).summary;
   if (typeof summary !== "string" || !summary.trim()) throw new Error("AI explanation is missing a summary.");
+  return cleanSummary(summary, secret);
+}
+
+export function cleanSummary(summary: string, secret?: string): string {
   const cleaned = summary.replace(/\s+/g, " ").trim();
+  if (!cleaned) throw new Error("AI explanation is missing a summary.");
   if (secret && cleaned.includes(secret)) throw new Error("AI explanation included the API key.");
   return cleaned.length > 500 ? `${cleaned.slice(0, 497)}...` : cleaned;
 }
@@ -114,51 +168,114 @@ async function requestExplanation(
   fetchImpl: typeof fetch,
   parentSignal: AbortSignal | undefined,
   timeoutMs: number,
+  log?: (line: string) => void,
+  modelScope?: string,
+  headerTimeoutMs?: number,
+  onDelta?: (text: string) => void,
 ): Promise<string> {
-  const base = settings.baseUrl.replace(/\/+$/, "");
-  const controller = new AbortController();
-  let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, timeoutMs);
-  const onAbort = (): void => controller.abort();
-  if (parentSignal?.aborted) controller.abort();
-  else parentSignal?.addEventListener("abort", onAbort);
+  const url = chatCompletionsUrl(settings.baseUrl);
+  const model = chatModelName(settings.model);
+  const gemini = isGeminiTarget({ baseUrl: settings.baseUrl, model });
   try {
-    const response = await fetchImpl(`${base}/chat/completions`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${settings.apiKey}`,
-      },
-      body: JSON.stringify(requestBody(target, settings)),
-      signal: controller.signal,
-    });
-    const body = await response.text();
-    if (!response.ok) {
-      throw new Error(`AI request failed (${response.status} ${response.statusText}): ${redact(body.slice(0, 180), settings.apiKey)}`);
-    }
-    let payload: unknown;
-    try {
-      payload = JSON.parse(body);
-    } catch {
-      throw new Error("AI response was not JSON.");
-    }
-    return parseExplanation(messageText(payload), settings.apiKey);
+    return await requestOnce({ target, settings, fetchImpl, parentSignal, timeoutMs, log, modelScope, headerTimeoutMs, onDelta, url, model, gemini, stream: true });
   } catch (error) {
-    if (parentSignal?.aborted) throw new Error("Hover was cancelled.");
-    if (timedOut || isAbortError(error)) throw new Error(`AI explanation timed out after ${Math.round(timeoutMs / 1000)} seconds.`);
+    if (error instanceof AiHttpError && streamUnsupported(error.status, error.body)) {
+      log?.("AI request stream unsupported, retrying without stream");
+      return requestOnce({ target, settings, fetchImpl, parentSignal, timeoutMs, log, modelScope, headerTimeoutMs, onDelta, url, model, gemini, stream: false });
+    }
     throw error;
-  } finally {
-    clearTimeout(timer);
-    parentSignal?.removeEventListener("abort", onAbort);
   }
 }
 
-function requestBody(target: ExplainTarget, settings: AiSettings): Record<string, unknown> {
+async function requestOnce(input: {
+  target: ExplainTarget;
+  settings: AiSettings;
+  fetchImpl: typeof fetch;
+  parentSignal: AbortSignal | undefined;
+  timeoutMs: number;
+  log?: (line: string) => void;
+  modelScope?: string;
+  headerTimeoutMs?: number;
+  onDelta?: (text: string) => void;
+  url: string;
+  model: string;
+  gemini: boolean;
+  stream: boolean;
+}): Promise<string> {
+  let partial = "";
+  let streamed = false;
+  let content = "";
+  let truncated = false;
+  try {
+    // Gemini's OpenAI endpoint hangs until the abort when reasoning_effort is set.
+    // Quick tests and JSDoc omit that field and finish, so this request uses the same body, plus stream.
+    const result = await postChat({
+      url: input.url,
+      baseUrl: input.settings.baseUrl,
+      model: input.model,
+      apiKey: input.settings.apiKey,
+      body: requestBody(input.target, input.model, input.stream),
+      fetchImpl: input.fetchImpl,
+      signal: input.parentSignal,
+      timeoutMs: input.timeoutMs,
+      headerTimeoutMs: input.headerTimeoutMs,
+      log: input.log,
+      modelScope: input.modelScope,
+      readBody: input.stream
+        ? async (response) => {
+            const read = await readCompletion(response, (display) => {
+              partial = display;
+              input.onDelta?.(display);
+            });
+            streamed = read.streamed;
+            content = read.content;
+            truncated = read.truncated;
+            if (!read.streamed) return read.raw;
+            return JSON.stringify({ choices: [{ message: { content: read.content } }] });
+          }
+        : undefined,
+    });
+    if (result.status < 200 || result.status >= 300) {
+      const body = redact(result.text, input.settings.apiKey);
+      throw new AiHttpError(
+        userMessageForAiFailure({ status: result.status, url: input.url, model: input.model, gemini: input.gemini, body }),
+        result.status,
+        body,
+        input.url,
+        input.model,
+      );
+    }
+    return finishSummary(result.text, streamed, content, truncated, input.settings.apiKey);
+  } catch (error) {
+    if (isHoverCancellation(error) || input.parentSignal?.aborted) throw error instanceof Error ? error : new Error("Hover was cancelled.");
+    if (partial.trim()) throw new PartialExplanationError(errorMessage(error), partial);
+    throw error;
+  }
+}
+
+function finishSummary(payloadText: string, streamed: boolean, content: string, truncated: boolean, apiKey: string): string {
+  let payload: unknown;
+  try {
+    payload = JSON.parse(payloadText);
+  } catch {
+    if (streamed && content.trim()) return cleanSummary(streamingDisplay(content), apiKey);
+    throw new Error("AI response was not JSON.");
+  }
+  try {
+    return parseExplanation(messageText(payload), apiKey);
+  } catch (error) {
+    if (truncated) throw new Error("The model used the whole token limit before it wrote a summary.");
+    if (streamed) {
+      const display = streamingDisplay(content);
+      if (display) return cleanSummary(display, apiKey);
+    }
+    throw error;
+  }
+}
+
+function requestBody(target: ExplainTarget, model: string, stream: boolean): Record<string, unknown> {
   const body: Record<string, unknown> = {
-    model: settings.model,
+    model,
     temperature: 0,
     max_tokens: SUMMARY_TOKENS,
     messages: [
@@ -166,13 +283,8 @@ function requestBody(target: ExplainTarget, settings: AiSettings): Record<string
       { role: "user", content: userPrompt(target) },
     ],
   };
-  // Gemini 2.5 spends max_tokens on hidden thinking. A 200-token budget then comes back with an empty content field, and the request can sit open until thinking finishes.
-  if (usesGemini(settings)) body.reasoning_effort = "none";
+  if (stream) body.stream = true;
   return body;
-}
-
-function usesGemini(settings: AiSettings): boolean {
-  return /gemini/i.test(settings.model) || /generativelanguage\.googleapis\.com/i.test(settings.baseUrl);
 }
 
 function userPrompt(target: ExplainTarget): string {
@@ -288,23 +400,6 @@ function visibleContent(content: unknown): string {
       return typeof record.text === "string" ? record.text : "";
     })
     .join("");
-}
-
-function withDeadline<T>(work: Promise<T>, timeoutMs: number, message: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(message)), timeoutMs);
-  });
-  // A fetch that ignores abort must not surface later as an unhandled rejection.
-  void work.then(
-    () => undefined,
-    () => undefined,
-  );
-  return Promise.race([work, deadline]).finally(() => clearTimeout(timer));
-}
-
-function isAbortError(error: unknown): boolean {
-  return error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
 }
 
 function extractJson(text: string): string {

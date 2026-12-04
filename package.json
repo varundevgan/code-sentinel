@@ -51,7 +51,8 @@
     "onCommand:codeSentinel.fixAll",
     "onCommand:codeSentinel.fixAllWithAi",
     "onCommand:codeSentinel.showFileProblems",
-    "onCommand:codeSentinel.generateJsDoc"
+    "onCommand:codeSentinel.generateJsDoc",
+    "onCommand:codeSentinel.testAiConnection"
   ],
   "contributes": {
     "commands": [
@@ -94,6 +95,11 @@
         "category": "Code Sentinel"
       },
       {
+        "command": "codeSentinel.testAiConnection",
+        "title": "Test AI Connection",
+        "category": "Code Sentinel"
+      },
+      {
         "command": "codeSentinel.fixWithAi",
         "title": "Fix with AI",
         "category": "Code Sentinel"
@@ -119,12 +125,21 @@
         "title": "Generate JSDoc for all functions",
         "category": "Code Sentinel",
         "icon": "$(book)"
+      },
+      {
+        "command": "codeSentinel.hover.showAi",
+        "title": "Open the AI explanation",
+        "category": "Code Sentinel"
       }
     ],
     "menus": {
       "commandPalette": [
         {
           "command": "codeSentinel.runTestsAt",
+          "when": "false"
+        },
+        {
+          "command": "codeSentinel.hover.showAi",
           "when": "false"
         }
       ],
@@ -245,7 +260,13 @@
         "codeSentinel.hover.explain": {
           "type": "boolean",
           "default": true,
-          "description": "When an AI API key is saved, add a plain-English summary of the function under the cursor. Results are cached by the function body. Without a key, hover stays on JSDoc and the signature."
+          "description": "Allow Open AI Explanation on function hovers. The request runs only when that link is opened. Results are cached by the function text."
+        },
+        "codeSentinel.hover.defaultTab": {
+          "type": "string",
+          "enum": ["explanation", "ai"],
+          "default": "explanation",
+          "description": "Which section leads the hover. explanation shows the docs first. ai shows a cached summary first, then the docs. Generating still happens in the side panel."
         },
         "codeSentinel.testing.enabled": {
           "type": "boolean",
@@ -290,7 +311,14 @@
         "codeSentinel.ai.model": {
           "type": "string",
           "default": "gpt-4o-mini",
-          "description": "Model name sent to the OpenAI-compatible chat completions API."
+          "description": "Model name sent to the OpenAI-compatible chat completions API. For Gemini use gemini-3.5-flash-lite, without a models/ prefix."
+        },
+        "codeSentinel.ai.timeoutMs": {
+          "type": "number",
+          "default": 30000,
+          "minimum": 1000,
+          "maximum": 180000,
+          "description": "How long the AI Explanation panel waits for the model. The hover itself does not wait."
         },
         "codeSentinel.python.enabled": {
           "type": "boolean",

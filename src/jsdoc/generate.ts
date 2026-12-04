@@ -1,4 +1,5 @@
 import * as ts from "typescript";
+import { chatCompletionsUrl, chatModelName } from "../ai/endpoint";
 import { withService } from "../analyze/service";
 import type { AiSettings } from "../testgen/ai";
 import { errorMessage } from "../util";
@@ -496,12 +497,11 @@ Return JSON only, with this shape:
 Use the exact function names. Describe only the parameters you are given. Keep every description to one sentence.`;
 
 async function requestBatch(batch: readonly DocTarget[], settings: AiSettings, fetchImpl: typeof fetch): Promise<string> {
-  const base = settings.baseUrl.replace(/\/+$/, "");
-  const response = await fetchImpl(`${base}/chat/completions`, {
+  const response = await fetchImpl(chatCompletionsUrl(settings.baseUrl), {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${settings.apiKey}` },
     body: JSON.stringify({
-      model: settings.model,
+      model: chatModelName(settings.model),
       temperature: 0,
       max_tokens: 1200,
       messages: [
