@@ -85,7 +85,10 @@ describe("AI endpoint", () => {
     assert.equal(userMessageForAiFailure({ status: 429, gemini: true }), "Gemini quota or rate limit reached");
     assert.match(userMessageForAiFailure({ status: 401 }), /API key was rejected/);
     assert.match(userMessageForAiFailure({ status: 403 }), /API key was rejected/);
-    assert.match(renderAiPanel({ name: "clamp", status: "loading", nonce: "n", elapsedSeconds: 4 }), /4s/);
+    const waiting = renderAiPanel({ name: "clamp", status: "streaming", summary: "", nonce: "n" });
+    assert.match(waiting, /class="caret"/);
+    assert.equal(/Loading/.test(waiting), false);
+    assert.equal(/explanation for[\s\S]*\d+s/.test(waiting), false);
   });
 
   it("shows Google's 404 model suggestion in the panel", async () => {

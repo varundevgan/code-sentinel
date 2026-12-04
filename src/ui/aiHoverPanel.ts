@@ -3,6 +3,7 @@ import { modelSettingSource } from "../ai/chat";
 import { AI_SECRET_KEY, readConfig } from "../config";
 import { AiHttpError } from "../ai/endpoint";
 import { ExplainCache, explainFunction, PartialExplanationError, type ExplainTarget } from "../hover/explain";
+import { WORD_REVEAL_MS, paceStep } from "../hover/pace";
 import { renderAiPanel, type AiPanelStatus } from "../hover/tabs";
 import { errorMessage } from "../util";
 
@@ -13,10 +14,14 @@ export class AiHoverPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
   private current: ExplainTarget | undefined;
   private request = 0;
-  private ticker: ReturnType<typeof setInterval> | undefined;
-  private partial = "";
-  private streamMounted = false;
+  private paceTimer: ReturnType<typeof setInterval> | undefined;
+  private targetText = "";
+  private shownWords = 0;
+  private pendingShown = "";
+  private viewNonce = "";
   private streamReady = false;
+  private phase: "idle" | "generating" | "done" | "error" = "idle";
+  private errorText = "";
 
   constructor(
     private readonly secrets: Pick<vscode.SecretStorage, "get">,
@@ -27,11 +32,12 @@ export class AiHoverPanel implements vscode.Disposable {
   show(target: ExplainTarget, force = false): void {
     this.current = target;
     const request = ++this.request;
+    this.stopPace();
     const panel = this.ensure();
     panel.reveal(vscode.ViewColumn.Beside, true);
     const cached = force ? undefined : this.cache.get(target.body);
     if (cached) {
-      this.stopTicker();
+      this.phase = "idle";
       this.render(target.name, "ready", cached);
       return;
     }
@@ -60,9 +66,10 @@ export class AiHoverPanel implements vscode.Disposable {
       if (!message || typeof message !== "object") return;
       const type = (message as { type?: string }).type;
       if (type === "retry") this.retry();
-      if (type === "ready" && this.streamMounted) {
+      const nonce = (message as { nonce?: unknown }).nonce;
+      if (type === "ready" && nonce === this.viewNonce && this.phase !== "idle") {
         this.streamReady = true;
-        if (this.partial) void panel.webview.postMessage({ type: "delta", text: this.partial });
+        if (this.pendingShown) void panel.webview.postMessage({ type: "delta", text: this.pendingShown });
       }
     });
     panel.onDidDispose(() => {
@@ -73,19 +80,17 @@ export class AiHoverPanel implements vscode.Disposable {
   }
 
   private async load(target: ExplainTarget, request: number, force: boolean): Promise<void> {
-    const started = Date.now();
-    this.partial = "";
-    this.streamMounted = false;
+    this.targetText = "";
+    this.shownWords = 0;
+    this.pendingShown = "";
+    this.errorText = "";
+    this.phase = "generating";
     this.streamReady = false;
-    this.stopTicker();
-    this.render(target.name, "loading", undefined, undefined, 0);
-    this.ticker = setInterval(() => {
-      if (request !== this.request) return;
-      const elapsed = Math.floor((Date.now() - started) / 1000);
-      this.render(target.name, "loading", undefined, undefined, elapsed);
-    }, 1000);
+    this.render(target.name, "streaming", "");
+    this.paceTimer = setInterval(() => this.tickPace(target.name, request), WORD_REVEAL_MS);
     if (!readConfig().hoverExplain) {
-      this.stopTicker();
+      this.stopPace();
+      this.phase = "idle";
       this.render(target.name, "off");
       return;
     }
@@ -93,7 +98,8 @@ export class AiHoverPanel implements vscode.Disposable {
       const apiKey = await readApiKey(this.secrets);
       if (request !== this.request) return;
       if (!apiKey) {
-        this.stopTicker();
+        this.stopPace();
+        this.phase = "idle";
         this.render(target.name, "no-key");
         return;
       }
@@ -108,31 +114,48 @@ export class AiHoverPanel implements vscode.Disposable {
         bypassCache: force,
         modelScope,
         log: (line) => this.output?.appendLine(line),
-        onDelta: (text) => this.showDelta(target.name, request, text),
+        onDelta: (text) => this.noteText(request, text),
       });
       if (request !== this.request) return;
-      this.stopTicker();
-      this.render(target.name, "ready", summary);
+      this.noteText(request, summary);
+      this.phase = "done";
+      this.tickPace(target.name, request);
     } catch (error) {
       if (request !== this.request) return;
-      this.stopTicker();
       this.logFailure(target.name, error);
       const partial = error instanceof PartialExplanationError ? error.partial : "";
-      this.render(target.name, "error", partial || undefined, errorMessage(error));
+      if (partial) this.noteText(request, partial);
+      this.errorText = errorMessage(error);
+      this.phase = "error";
+      this.tickPace(target.name, request);
     }
   }
 
-  private showDelta(name: string, request: number, text: string): void {
+  /** Remember the latest full text. The timer reveals it one word at a time. */
+  private noteText(request: number, text: string): void {
     if (request !== this.request) return;
-    this.partial = text;
-    if (!this.streamMounted) {
-      this.streamMounted = true;
-      this.streamReady = false;
-      this.stopTicker();
-      this.render(name, "streaming", text);
-      return;
+    this.targetText = text;
+  }
+
+  private tickPace(name: string, request: number): void {
+    if (request !== this.request) return;
+    const step = paceStep(this.targetText, this.shownWords);
+    if (step.shownWords !== this.shownWords) {
+      this.shownWords = step.shownWords;
+      this.pendingShown = step.text;
+      if (this.streamReady) void this.panel?.webview.postMessage({ type: "delta", text: step.text });
     }
-    if (this.streamReady) void this.panel?.webview.postMessage({ type: "delta", text });
+    if (!step.caughtUp || this.phase === "generating") return;
+    if (this.phase === "done") this.finish(name, request, "ready");
+    else if (this.phase === "error") this.finish(name, request, "error");
+  }
+
+  private finish(name: string, request: number, status: "ready" | "error"): void {
+    if (request !== this.request) return;
+    this.stopPace();
+    this.phase = "idle";
+    if (status === "ready") this.render(name, "ready", this.targetText);
+    else this.render(name, "error", this.targetText || undefined, this.errorText);
   }
 
   private logFailure(name: string, error: unknown): void {
@@ -144,19 +167,21 @@ export class AiHoverPanel implements vscode.Disposable {
     this.output?.appendLine(`AI explanation unavailable for ${name}: ${errorMessage(error)}`);
   }
 
-  private render(name: string, status: AiPanelStatus, summary?: string, error?: string, elapsedSeconds?: number): void {
+  private render(name: string, status: AiPanelStatus, summary?: string, error?: string): void {
     const panel = this.panel;
     if (!panel) return;
-    panel.webview.html = renderAiPanel({ name, status, summary, error, nonce: `${Date.now()}`, elapsedSeconds });
+    this.viewNonce = `${Date.now()}`;
+    this.streamReady = false;
+    panel.webview.html = renderAiPanel({ name, status, summary, error, nonce: this.viewNonce });
   }
 
-  private stopTicker(): void {
-    if (this.ticker) clearInterval(this.ticker);
-    this.ticker = undefined;
+  private stopPace(): void {
+    if (this.paceTimer) clearInterval(this.paceTimer);
+    this.paceTimer = undefined;
   }
 
   dispose(): void {
-    this.stopTicker();
+    this.stopPace();
     this.panel?.dispose();
     this.panel = undefined;
   }
