@@ -1,7 +1,7 @@
 {
   "name": "code-sentinel",
   "displayName": "Code Sentinel",
-  "description": "Live JavaScript, TypeScript, and Python checks, with ESLint, Ruff, docs on hover, and quick sandboxed tests.",
+  "description": "Live JavaScript, TypeScript, and Python checks, with ESLint, Ruff, Prettier formatting, docs on hover, and quick sandboxed tests.",
   "version": "0.1.0",
   "publisher": "codesentinel",
   "license": "MIT",
@@ -23,6 +23,7 @@
   },
   "categories": [
     "Linters",
+    "Formatters",
     "Testing",
     "Programming Languages"
   ],
@@ -35,7 +36,9 @@
     "hover",
     "python",
     "eslint",
-    "ruff"
+    "ruff",
+    "prettier",
+    "formatter"
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
@@ -192,7 +195,11 @@
         },
         "codeSentinel.lint.preset": {
           "type": "string",
-          "enum": ["recommended", "strict", "react"],
+          "enum": [
+            "recommended",
+            "strict",
+            "react"
+          ],
           "default": "recommended",
           "description": "Built-in ESLint preset used when the workspace has no ESLint config. Recommended is the ESLint and typescript-eslint recommended rules. Strict adds no-var, prefer-const, curly, and a few stricter TypeScript rules. React adds the React and React Hooks rules. A project ESLint config replaces the preset."
         },
@@ -210,6 +217,16 @@
           "type": "boolean",
           "default": true,
           "description": "Show Explain this error on the lightbulb of a Code Sentinel underline. The request uses the saved AI API key and is not written to settings.json."
+        },
+        "codeSentinel.format.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Format JavaScript and TypeScript with Prettier, and Python with Ruff, from Format Document. A project Prettier config (.prettierrc, prettier.config, or the prettier key in package.json) is used when one exists. Otherwise Prettier's defaults are used. Python uses the project Ruff config when one exists, because Prettier does not format Python. Turn this off to stop Code Sentinel from formatting."
+        },
+        "codeSentinel.format.onSave": {
+          "type": "boolean",
+          "default": false,
+          "description": "Format supported files when they are saved. Off by default. Does nothing while Editor: Format On Save is already on, and does nothing when another extension is the default formatter for that language."
         },
         "codeSentinel.complexity.enabled": {
           "type": "boolean",
@@ -255,7 +272,7 @@
         "codeSentinel.fixes.fixAll": {
           "type": "boolean",
           "default": true,
-          "description": "Offer Fix all for the safe automatic fixes in the current file (===, await, unused names, and unreachable code)."
+          "description": "Offer Fix all for the safe automatic fixes in the current file: Code Sentinel fixes (===, await, unused names, and unreachable code) plus safe ESLint and Ruff fixes. ESLint suggestions and unsafe Ruff fixes stay on the lightbulb."
         },
         "codeSentinel.jsdoc.mode": {
           "type": "string",
@@ -440,6 +457,7 @@
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.15.0",
+    "prettier": "^3.10.2",
     "toml": "^5.0.1",
     "typescript-eslint": "^8.74.0"
   }

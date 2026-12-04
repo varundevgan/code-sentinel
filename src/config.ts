@@ -16,6 +16,8 @@ export interface SentinelConfig {
   eslintEnabled: boolean;
   ruffEnabled: boolean;
   explainEnabled: boolean;
+  formatEnabled: boolean;
+  formatOnSave: boolean;
   complexityEnabled: boolean;
   complexityMaxLines: number;
   complexityMaxCyclomatic: number;
@@ -63,6 +65,8 @@ export function readConfig(): SentinelConfig {
     eslintEnabled: asBoolean(config.get("eslint.enabled"), true),
     ruffEnabled: asBoolean(config.get("ruff.enabled"), true),
     explainEnabled: asBoolean(config.get("explain.enabled"), true),
+    formatEnabled: asBoolean(config.get("format.enabled"), true),
+    formatOnSave: asBoolean(config.get("format.onSave"), false),
     complexityEnabled: asBoolean(config.get("complexity.enabled"), true),
     complexityMaxLines: clampNumber(config.get("complexity.maxLines"), 40, 5, 500),
     complexityMaxCyclomatic: clampNumber(config.get("complexity.maxCyclomatic"), 10, 2, 100),

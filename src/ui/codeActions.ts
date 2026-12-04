@@ -5,7 +5,8 @@ import { isSupportedDocument, virtualFileName } from "../documents";
 import { requestAiFix } from "../fixes/ai";
 import { quickFixesFor, type FixDiagnostic, type SourceEdit } from "../fixes/edits";
 import { lookupFixes } from "../lint/fixes";
-import { combineSourceEdits, fixAllSummary, resolveFixAll, type FixAllResolution } from "../fixes/fixAll";
+import { chosenSafeFix } from "../lint/safeFixes";
+import { combineSourceEdits, fixAllSummary, resolveFixAllWithLint, type FixAllResolution } from "../fixes/fixAll";
 import { errorMessage } from "../util";
 
 const SOURCE_FIX_ALL = vscode.CodeActionKind.SourceFixAll.append("codeSentinel");
@@ -350,14 +351,26 @@ function resolveForDocument(document: vscode.TextDocument, diagnostics: readonly
   const source = document.getText();
   const fileName = virtualFileName(document);
   const described = diagnostics.map((diagnostic) => describe(document, diagnostic));
-  if (document.languageId === "python") {
-    return resolveFixAll({ source, fileName, diagnostics: described });
-  }
-  return resolveFixAll({
+  const uri = document.uri.toString();
+  const lintFixes = described.flatMap((diagnostic) => {
+    const chosen = chosenSafeFix(lookupFixes(uri, diagnostic));
+    if (!chosen) return [];
+    return [
+      {
+        code: diagnostic.code,
+        message: diagnostic.message,
+        start: diagnostic.start,
+        length: diagnostic.length,
+        edits: chosen.edits.map((edit) => ({ ...edit })),
+      },
+    ];
+  });
+  return resolveFixAllWithLint({
     source,
     fileName,
     diagnostics: described,
-    reanalyze: (updated) => analyze(updated, fileName).diagnostics,
+    lintFixes,
+    reanalyze: document.languageId === "python" ? undefined : (updated) => analyze(updated, fileName).diagnostics,
   });
 }
 

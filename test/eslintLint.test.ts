@@ -39,6 +39,7 @@ describe("eslint presets and project config", () => {
     assert.ok(prefer);
     assert.equal(prefer.severity, "error");
     assert.ok(prefer.fixes?.[0]?.preferred);
+    assert.equal(prefer.fixes?.[0]?.safe, true);
     const edited = applyEdits(source, prefer.fixes[0]!.edits);
     assert.match(edited, /const value = 1;/);
     const noVar = "var count = 1;\nexport function demo() { return count; }\n";

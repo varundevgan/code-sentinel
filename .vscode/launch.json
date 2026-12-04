@@ -11,6 +11,18 @@
       ],
       "outFiles": ["${workspaceFolder}/dist/**/*.js"],
       "preLaunchTask": "compile"
+    },
+    {
+      "name": "Try formatting and Fix all",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": [
+        "--extensionDevelopmentPath=${workspaceFolder}",
+        "${workspaceFolder}/examples/format-me.js",
+        "${workspaceFolder}/examples/format_me.py"
+      ],
+      "outFiles": ["${workspaceFolder}/dist/**/*.js"],
+      "preLaunchTask": "compile"
     }
   ]
 }

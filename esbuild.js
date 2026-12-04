@@ -40,6 +40,7 @@ async function main() {
       "eslint-plugin-react-hooks",
       "globals",
       "@astral-sh/ruff-wasm-nodejs",
+      "prettier",
     ],
     format: "cjs",
     platform: "node",

@@ -176,6 +176,7 @@ function fixesFrom(message: EslintMessage): LintFix[] {
       title: message.ruleId ? `Fix this ${message.ruleId} problem` : "Fix this ESLint problem",
       edits: [{ start: message.fix.range[0], end: message.fix.range[1], newText: message.fix.text }],
       preferred: true,
+      safe: true,
     });
   }
   for (const suggestion of message.suggestions ?? []) {
@@ -183,6 +184,7 @@ function fixesFrom(message: EslintMessage): LintFix[] {
     fixes.push({
       title: suggestion.desc || "Apply the ESLint suggestion",
       edits: [{ start: suggestion.fix.range[0], end: suggestion.fix.range[1], newText: suggestion.fix.text }],
+      safe: false,
     });
   }
   return fixes;

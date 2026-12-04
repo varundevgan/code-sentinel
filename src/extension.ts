@@ -12,6 +12,7 @@ import { JsdocAutoController } from "./ui/jsdocAuto";
 import { generateJsDoc, JsdocCodeActionProvider, JsdocCodeLensProvider } from "./ui/jsdoc";
 import { readAnchor } from "./hover/tabs";
 import { SentinelHoverProvider, TestCodeLensProvider } from "./ui/providers";
+import { FormatController } from "./ui/format";
 import { TestRunner } from "./ui/testRunner";
 
 export function activate(context: vscode.ExtensionContext): void {
@@ -42,6 +43,7 @@ export function activate(context: vscode.ExtensionContext): void {
     providedCodeActionKinds: [vscode.CodeActionKind.QuickFix, vscode.CodeActionKind.Source, vscode.CodeActionKind.Source.append("codeSentinel")],
   });
   const jsdocCodeLens = vscode.languages.registerCodeLensProvider(SUPPORTED_SELECTOR, jsdocLenses);
+  const formatting = new FormatController(output);
 
   health.setFlags({
     analysisEnabled: readConfig().analysisEnabled,
@@ -76,6 +78,7 @@ export function activate(context: vscode.ExtensionContext): void {
     jsdocAuto,
     codeActions,
     jsdocActions,
+    formatting,
     vscode.workspace.onDidOpenTextDocument((document) => analysis.schedule(document)),
     vscode.workspace.onDidChangeTextDocument((event) => {
       if (event.contentChanges.length === 0) return;
