@@ -1,7 +1,13 @@
+import * as os from "node:os";
+import * as path from "node:path";
 import * as vscode from "vscode";
 import { analyze } from "../analyze/analyze";
-import { readConfig } from "../config";
+import { readConfig, type SentinelConfig } from "../config";
 import { isPythonDocument, isSupportedDocument, virtualFileName } from "../documents";
+import { lintWithEslint } from "../lint/eslintRun";
+import { rememberFixes } from "../lint/fixes";
+import { mergeLintDiagnostics } from "../lint/overlap";
+import { lintWithRuff } from "../lint/ruffRun";
 import { analyzePython } from "../python/analyze";
 import type { AnalysisDiagnostic, Severity } from "../types";
 import { errorMessage } from "../util";
@@ -47,11 +53,7 @@ export class AnalysisController implements vscode.Disposable {
     const fileName = virtualFileName(document);
     const config = readConfig();
     if (isPythonDocument(document)) {
-      if (!config.pythonEnabled) {
-        this.clear(document);
-        return;
-      }
-      void this.finishPython(document, key, version, generation, source, config);
+      void this.finishPython(document, key, version, generation, source, fileName, config);
       return;
     }
     const strict = config.strict;
@@ -86,16 +88,13 @@ export class AnalysisController implements vscode.Disposable {
 
     if (document.isClosed || document.version !== version || this.versions.get(key) !== generation) return;
     if (skipped) {
-      this.collection.delete(document.uri);
-      this.health.setProblems(key, { errors: 0, warnings: 0, skipped });
+      this.publish(document, key, version, generation, diagnostics, skipped);
       return;
     }
-    this.collection.set(document.uri, diagnostics.map((diagnostic) => toVsCode(document, diagnostic)));
-    this.health.setProblems(key, {
-      errors: diagnostics.filter((diagnostic) => diagnostic.severity === "error").length,
-      warnings: diagnostics.filter((diagnostic) => diagnostic.severity === "warning").length,
-      skipped: undefined,
-    });
+    this.publish(document, key, version, generation, diagnostics, undefined);
+    rememberFixes(key, diagnostics);
+    if (!config.eslintEnabled) return;
+    void this.finishEslint(document, key, version, generation, source, fileName, diagnostics, config);
   }
 
   private async finishPython(
@@ -104,32 +103,86 @@ export class AnalysisController implements vscode.Disposable {
     version: number,
     generation: number,
     source: string,
-    config: ReturnType<typeof readConfig>,
+    fileName: string,
+    config: SentinelConfig,
   ): Promise<void> {
     let diagnostics: AnalysisDiagnostic[] = [];
     let skipped: string | undefined;
-    try {
-      const result = await analyzePython(source, {
-        command: config.pythonCommand,
-        complexity: config.pythonComplexity
-          ? { maxLines: config.pythonMaxLines, maxCyclomatic: config.pythonMaxCyclomatic, maxDepth: config.pythonMaxDepth }
-          : false,
-        security: config.pythonSecurity,
-      });
-      diagnostics = result.diagnostics;
-      skipped = result.skipped;
-    } catch (error) {
-      diagnostics = [
-        {
-          message: `Code Sentinel could not analyse this file: ${errorMessage(error)}`,
-          severity: "error",
-          code: "internal",
-          start: 0,
-          length: 1,
-        },
-      ];
+    if (!config.pythonEnabled && !config.ruffEnabled) {
+      this.clear(document);
+      return;
     }
-    this.publish(document, key, version, generation, diagnostics, skipped);
+    if (config.pythonEnabled) {
+      try {
+        const result = await analyzePython(source, {
+          command: config.pythonCommand,
+          complexity: config.pythonComplexity
+            ? { maxLines: config.pythonMaxLines, maxCyclomatic: config.pythonMaxCyclomatic, maxDepth: config.pythonMaxDepth }
+            : false,
+          security: config.pythonSecurity,
+        });
+        diagnostics = result.diagnostics;
+        skipped = result.skipped;
+      } catch (error) {
+        diagnostics = [
+          {
+            message: `Code Sentinel could not analyse this file: ${errorMessage(error)}`,
+            severity: "error",
+            code: "internal",
+            start: 0,
+            length: 1,
+          },
+        ];
+      }
+    }
+    if (document.isClosed || document.version !== version || this.versions.get(key) !== generation) return;
+    if (skipped) {
+      this.publish(document, key, version, generation, diagnostics, skipped);
+      return;
+    }
+    if (config.pythonEnabled) this.publish(document, key, version, generation, diagnostics, undefined);
+    rememberFixes(key, diagnostics);
+    if (!config.ruffEnabled) return;
+    const place = lintPlace(document);
+    let ruff: AnalysisDiagnostic[] = [];
+    try {
+      ruff = await lintWithRuff({ source, fileName, cwd: place.cwd, root: place.root });
+    } catch (error) {
+      ruff = [{ message: `Ruff could not lint this file: ${errorMessage(error)}`, severity: "warning", code: "ruff", start: 0, length: 1 }];
+    }
+    if (document.isClosed || document.version !== version || this.versions.get(key) !== generation) return;
+    const merged = mergeLintDiagnostics(diagnostics, ruff);
+    this.publish(document, key, version, generation, merged, undefined);
+    rememberFixes(key, merged);
+  }
+
+  private async finishEslint(
+    document: vscode.TextDocument,
+    key: string,
+    version: number,
+    generation: number,
+    source: string,
+    fileName: string,
+    native: AnalysisDiagnostic[],
+    config: SentinelConfig,
+  ): Promise<void> {
+    const place = lintPlace(document);
+    let external: AnalysisDiagnostic[] = [];
+    try {
+      external = await lintWithEslint({
+        source,
+        fileName,
+        cwd: place.cwd,
+        root: place.root,
+        preset: config.lintPreset,
+      });
+    } catch (error) {
+      external = [{ message: `ESLint could not lint this file: ${errorMessage(error)}`, severity: "warning", code: "eslint", start: 0, length: 1 }];
+    }
+    if (document.isClosed || document.version !== version || this.versions.get(key) !== generation) return;
+    const merged = mergeLintDiagnostics(native, external);
+    this.publish(document, key, version, generation, merged, undefined);
+    rememberFixes(key, merged);
   }
 
   private publish(
@@ -143,6 +196,7 @@ export class AnalysisController implements vscode.Disposable {
     if (document.isClosed || document.version !== version || this.versions.get(key) !== generation) return;
     if (skipped) {
       this.collection.delete(document.uri);
+      rememberFixes(key, []);
       this.health.setProblems(key, { errors: 0, warnings: 0, skipped });
       return;
     }
@@ -155,8 +209,10 @@ export class AnalysisController implements vscode.Disposable {
   }
 
   clear(document: vscode.TextDocument): void {
+    const key = document.uri.toString();
     this.collection.delete(document.uri);
-    this.health.setProblems(document.uri.toString(), { errors: 0, warnings: 0 });
+    rememberFixes(key, []);
+    this.health.setProblems(key, { errors: 0, warnings: 0 });
   }
 
   reconfigure(): void {
@@ -175,6 +231,13 @@ export class AnalysisController implements vscode.Disposable {
   private canAnalyze(document: vscode.TextDocument): boolean {
     return readConfig().analysisEnabled && isSupportedDocument(document);
   }
+}
+
+function lintPlace(document: vscode.TextDocument): { cwd: string; root: string } {
+  const folder = vscode.workspace.getWorkspaceFolder(document.uri) ?? vscode.workspace.workspaceFolders?.[0];
+  const root = folder?.uri.fsPath ?? (document.uri.scheme === "file" ? path.dirname(document.uri.fsPath) : os.tmpdir());
+  const cwd = document.uri.scheme === "file" ? path.dirname(document.uri.fsPath) : root;
+  return { cwd, root };
 }
 
 function toVsCode(document: vscode.TextDocument, diagnostic: AnalysisDiagnostic): vscode.Diagnostic {

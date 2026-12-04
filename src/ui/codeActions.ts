@@ -4,6 +4,7 @@ import { AI_SECRET_KEY, readConfig } from "../config";
 import { isSupportedDocument, virtualFileName } from "../documents";
 import { requestAiFix } from "../fixes/ai";
 import { quickFixesFor, type FixDiagnostic, type SourceEdit } from "../fixes/edits";
+import { lookupFixes } from "../lint/fixes";
 import { combineSourceEdits, fixAllSummary, resolveFixAll, type FixAllResolution } from "../fixes/fixAll";
 import { errorMessage } from "../util";
 
@@ -15,25 +16,46 @@ export class SentinelCodeActionProvider implements vscode.CodeActionProvider {
 
   async provideCodeActions(document: vscode.TextDocument, range: vscode.Range | vscode.Selection, context: vscode.CodeActionContext): Promise<vscode.CodeAction[]> {
     const config = readConfig();
-    if (!config.fixesEnabled || !isSupportedDocument(document)) return [];
+    if (!isSupportedDocument(document)) return [];
     const actions: vscode.CodeAction[] = [];
     const relevant = diagnosticsForRequest(document, range, context);
     const source = document.getText();
     const fileName = virtualFileName(document);
 
-    if (wantsQuickFixes(context.only)) {
+    if (config.fixesEnabled && wantsQuickFixes(context.only)) {
       for (const diagnostic of relevant) {
         const described = describe(document, diagnostic);
-        const fixes = quickFixesFor(source, fileName, described);
+        const native = quickFixesFor(source, fileName, described);
+        const external = lookupFixes(document.uri.toString(), described);
+        const fixes = [
+          ...native.map((fix) => ({ ...fix, preferred: true })),
+          ...external,
+        ];
         fixes.forEach((fix, index) => {
           const action = new vscode.CodeAction(fix.title, vscode.CodeActionKind.QuickFix);
           action.edit = toWorkspaceEdit(document, fix.edits);
           action.diagnostics = [diagnostic];
-          action.isPreferred = index === 0;
+          action.isPreferred = index === 0 && (native.length > 0 || Boolean(fix.preferred));
           actions.push(action);
         });
       }
     }
+
+    if (config.explainEnabled && wantsQuickFixes(context.only)) {
+      for (const diagnostic of relevant) {
+        const described = describe(document, diagnostic);
+        const action = new vscode.CodeAction("Explain this error", vscode.CodeActionKind.QuickFix);
+        action.command = {
+          title: "Explain this error",
+          command: "codeSentinel.explainError",
+          arguments: [document.uri.toString(), described],
+        };
+        action.diagnostics = [diagnostic];
+        actions.push(action);
+      }
+    }
+
+    if (!config.fixesEnabled) return actions;
 
     const fixAllKind = kindForFixAll(context.only);
     if (config.fixAll && fixAllKind) {

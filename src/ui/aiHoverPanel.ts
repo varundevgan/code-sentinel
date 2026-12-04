@@ -3,6 +3,7 @@ import { modelSettingSource } from "../ai/chat";
 import { AI_SECRET_KEY, readConfig } from "../config";
 import { AiHttpError } from "../ai/endpoint";
 import { ExplainCache, explainFunction, PartialExplanationError, type ExplainTarget } from "../hover/explain";
+import { explainDiagnostic, type ProblemExplainRequest } from "../lint/explainError";
 import { WORD_REVEAL_MS, paceStep } from "../hover/pace";
 import { renderAiPanel, type AiPanelStatus } from "../hover/tabs";
 import { errorMessage } from "../util";
@@ -13,6 +14,7 @@ const SECRET_TIMEOUT_MS = 2_000;
 export class AiHoverPanel implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
   private current: ExplainTarget | undefined;
+  private problem: ProblemExplainRequest | undefined;
   private request = 0;
   private paceTimer: ReturnType<typeof setInterval> | undefined;
   private targetText = "";
@@ -30,6 +32,7 @@ export class AiHoverPanel implements vscode.Disposable {
   ) {}
 
   show(target: ExplainTarget, force = false): void {
+    this.problem = undefined;
     this.current = target;
     const request = ++this.request;
     this.stopPace();
@@ -45,10 +48,25 @@ export class AiHoverPanel implements vscode.Disposable {
   }
 
   retry(): void {
+    if (this.problem) {
+      this.explainProblem(this.problem, true);
+      return;
+    }
     if (this.current) this.show(this.current, true);
   }
 
+  explainProblem(problem: ProblemExplainRequest, force = false): void {
+    this.problem = problem;
+    this.current = undefined;
+    const request = ++this.request;
+    this.stopPace();
+    const panel = this.ensure();
+    panel.reveal(vscode.ViewColumn.Beside, true);
+    void this.loadProblem(problem, request, force);
+  }
+
   showMessage(message: string): void {
+    this.problem = undefined;
     this.current = undefined;
     this.request += 1;
     const panel = this.ensure();
@@ -128,6 +146,53 @@ export class AiHoverPanel implements vscode.Disposable {
       this.errorText = errorMessage(error);
       this.phase = "error";
       this.tickPace(target.name, request);
+    }
+  }
+
+  private async loadProblem(problem: ProblemExplainRequest, request: number, force: boolean): Promise<void> {
+    const name = problem.code || "Error";
+    this.targetText = "";
+    this.shownWords = 0;
+    this.pendingShown = "";
+    this.errorText = "";
+    this.phase = "generating";
+    this.streamReady = false;
+    this.render(name, "streaming", "");
+    this.paceTimer = setInterval(() => this.tickPace(name, request), WORD_REVEAL_MS);
+    if (!readConfig().explainEnabled) {
+      this.stopPace();
+      this.phase = "idle";
+      this.render(name, "off");
+      return;
+    }
+    try {
+      const apiKey = await readApiKey(this.secrets);
+      if (request !== this.request) return;
+      if (!apiKey) {
+        this.stopPace();
+        this.phase = "idle";
+        this.render(name, "no-key");
+        return;
+      }
+      this.output?.appendLine(`Explaining ${name}...`);
+      const config = readConfig();
+      const summary = await explainDiagnostic({
+        problem,
+        settings: { apiKey, baseUrl: config.aiBaseUrl, model: config.aiModel },
+        timeoutMs: config.aiTimeoutMs,
+        bypassCache: force,
+        log: (line) => this.output?.appendLine(line),
+      });
+      if (request !== this.request) return;
+      this.noteText(request, summary);
+      this.phase = "done";
+      this.tickPace(name, request);
+    } catch (error) {
+      if (request !== this.request) return;
+      this.logFailure(name, error);
+      this.errorText = errorMessage(error);
+      this.phase = "error";
+      this.tickPace(name, request);
     }
   }
 
