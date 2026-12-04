@@ -1,0 +1,3 @@
+# Only unused imports. The built-in select (E, F, W, I, UP, B) is not added on top.
+[lint]
+select = ["F401"]

@@ -1,10 +1,10 @@
 # Code Sentinel
 
-Code Sentinel watches the JavaScript, TypeScript, and Python you are editing and tells you whether it is likely to work. It does not need an ESLint config or a `tsconfig.json`.
+Code Sentinel watches the JavaScript, TypeScript, and Python you are editing and tells you whether it is likely to work. It does not need an ESLint config, a Ruff config, or a `tsconfig.json`. When the project already has an ESLint or Ruff config, that config is used instead of the built-in one.
 
-It adds three things on top of the editor:
+It adds these things on top of the editor:
 
-- **Live diagnostics** for syntax errors, undefined names, unused locals, unreachable code, `==` where `===` was meant, promises that are never awaited, functions that are too long, too branched, or nested too deeply, and a few common security mistakes.
+- **Live diagnostics** for syntax errors, undefined names, unused locals, unreachable code, `==` where `===` was meant, promises that are never awaited, functions that are too long, too branched, or nested too deeply, and a few common security mistakes. JavaScript and TypeScript also go through ESLint. Python also goes through Ruff. Errors are red, warnings are yellow, and the Problems panel lists them under the source **Code Sentinel**.
 - **Docs on hover** for your own JSDoc, common built-ins (with an MDN link), and imports (npm, or Node.js docs for built-in modules). The signature line is left to the editor, so it is not shown twice. When an AI API key is saved, hovering a JavaScript or TypeScript function also adds a plain-English summary. Python hover shows docstrings and docs.python.org links.
 - **Quick tests** for the function under the cursor. JavaScript and TypeScript cases come from `@example` tags, an optional OpenAI-compatible model, or a small heuristic, and run in a child process. Python cases come from doctest `>>>` lines, the same kind of model, or a heuristic, and run in `python3`.
 
@@ -26,7 +26,7 @@ Press **F5** in VS Code or Cursor and choose **Run Code Sentinel**. The Extensio
 
 You should see:
 
-- Yellow and red squiggles, and the same items in the Problems panel under the source **Code Sentinel**.
+- Yellow and red squiggles, and the same items in the Problems panel under the source **Code Sentinel**. `examples/lint-preset.js` adds an ESLint `debugger` error. `examples/lint_ruff.py` adds a Ruff unused-import warning. Set `codeSentinel.lint.preset` to `react` and open `examples/lint-react.jsx` for the conditional hook. `examples/with-eslint/` and `examples/with-ruff/` use the config in that folder instead of the preset.
 - A shield in the status bar, for example `2 errors, 3 warnings`.
 - A **Run quick tests** CodeLens above `clamp`, `sum`, and `divide`.
 - A short explanation and an MDN link when you hover `map` or `toUpperCase`. With an API key, hovering a function name also shows a one or two sentence summary of what it does.
@@ -39,9 +39,11 @@ You should see:
 From a checkout of https://github.com/varundevgan/code-sentinel:
 
 ```bash
-npx @vscode/vsce package --no-dependencies --allow-missing-repository
+npx @vscode/vsce package --allow-missing-repository
 code --install-extension code-sentinel-0.1.0.vsix
 ```
+
+The package includes the ESLint preset dependencies and the Ruff WebAssembly build, so the `.vsix` is larger than the extension script alone. Do not pass `--no-dependencies`, or ESLint and Ruff will be missing from the install.
 
 Then open any `.js`, `.jsx`, `.ts`, or `.tsx` file. The publisher name `codesentinel` in `package.json` is a placeholder for a real Marketplace publisher.
 
@@ -69,6 +71,64 @@ On top of the compiler it flags:
 | `floating-promise` | A call that returns a promise is not awaited, returned, `void`ed, or passed to `.then` / `.catch` / `.finally` / `Promise.all`. |
 
 `import` errors for packages that are not in this file's compilation are hidden. A name that really is missing, such as `notDefined` in the sample, is still reported.
+
+## ESLint
+
+JavaScript and TypeScript files are linted with ESLint 9, which ships with the extension. You do not need the separate VS Code ESLint extension for these diagnostics. The first lint after the editor starts loads ESLint. Later edits reuse that session. Files over 200 KB are skipped, same as the other checks.
+
+Code Sentinel looks for a config from the file's folder up to the workspace root:
+
+- Flat config: `eslint.config.js`, `.mjs`, `.cjs`, `.ts`, `.mts`, `.cts`
+- Legacy config: `.eslintrc`, `.eslintrc.js`, `.eslintrc.cjs`, `.eslintrc.json`, `.eslintrc.yml`, `.eslintrc.yaml`
+- An `eslintConfig` key in `package.json`
+
+The nearest config wins. A flat config wins over an eslintrc in the same folder. When one of these exists, it is used as-is, including the plugins it imports. Those plugins are loaded from the project. The built-in preset is not added on top. `examples/with-eslint/sample.js` is the small case: `console.log` is an error and `debugger` is not, because that folder's config only enables `no-console`.
+
+A config written in TypeScript (`eslint.config.ts`) needs the loader the project's ESLint already uses, usually `jiti`. `.js`, `.mjs`, and `.cjs` configs work with the ESLint copy in the extension. If the project has its own ESLint 9 or newer installed, that copy loads a flat config so the config's `eslint` imports match the version the project expects.
+
+Turn the pass off with `codeSentinel.eslint.enabled`. A broken config becomes one warning, and the existing Code Sentinel checks still show.
+
+### Presets
+
+`codeSentinel.lint.preset` chooses the built-in config when the project has no ESLint config:
+
+| Preset | What it checks |
+| --- | --- |
+| `recommended` (default) | ESLint's recommended rules, plus typescript-eslint recommended rules that do not need type information. |
+| `strict` | Recommended, plus `no-var`, `prefer-const`, `curly`, `no-implicit-coercion`, `no-throw-literal`, and stricter `any` and non-null assertions. |
+| `react` | Recommended, plus eslint-plugin-react's recommended rules for the modern JSX runtime (React 19, so a component does not need `import React`), `react-hooks/rules-of-hooks`, and `react-hooks/exhaustive-deps`. `react/prop-types` stays off. |
+
+The preset does not turn on rules Code Sentinel already reports itself: unused names, undefined names, unreachable code, `==`, `eval`, and complexity. A project config can still enable those. See the overlap note below.
+
+`examples/lint-preset.js` trips `no-debugger` on Recommended, and `no-var` after you switch the setting to Strict.
+
+### Quick fixes from ESLint
+
+When ESLint provides a fix or a suggestion, the lightbulb offers it. The edit is a normal text edit and can be undone. `codeSentinel.fixes.enabled` turns these off together with the other quick fixes. Fix all does not apply ESLint fixes. Those stay on the lightbulb so a project rule cannot rewrite the file in one shot.
+
+## Ruff
+
+Python files are linted with Ruff 0.17, through the official WebAssembly build (`@astral-sh/ruff-wasm-nodejs`). The extension does not download a platform binary and does not need `ruff` on your PATH. The same package works on every OS. The WebAssembly file is about 10 MB.
+
+Code Sentinel looks from the file's folder up to the workspace root for `ruff.toml`, `.ruff.toml`, or a `[tool.ruff]` table in `pyproject.toml`. That config is passed to Ruff. A relative `extend` is read and merged. `extend-select` and `extend-ignore` are appended. `per-file-ignores` are applied to the file name after the check, because the WebAssembly API lints a string and does not see the path. `examples/with-ruff/` selects only `F401`, so the built-in rules are not added.
+
+When no Ruff config exists, the built-in select is `E`, `F`, `W`, `I`, `UP`, and `B` (pycodestyle, Pyflakes, warnings, isort, pyupgrade, and bugbear), with `E501` (line length) ignored. The target is Python 3.11 and the line length is 100. `examples/lint_ruff.py` has an unused `os` import. The lightbulb can remove it.
+
+Syntax errors from Ruff are red. Unused imports and most style findings are yellow. `codeSentinel.ruff.enabled` turns the pass off. The existing Python syntax, complexity, and security checks still run while `codeSentinel.python.enabled` is on. A config that cannot be parsed is one warning, and the built-in select is used for that file.
+
+User-level Ruff config outside the workspace is not loaded. `per-file-ignores` patterns use `*` within a path segment and `**` across segments.
+
+## One underline for one issue
+
+ESLint, Ruff, and the checks Code Sentinel already had can describe the same problem. When the spans overlap and the codes are in the same family, the ESLint or Ruff diagnostic is dropped and the existing one stays. The families are loose equality, unused names, unreachable code, undefined names, floating promises, complexity, function length, nesting depth, `eval`, HTML sinks, shell commands, hard-coded secrets, and syntax errors. The existing quick fixes for `===`, `await`, unused names, and unreachable code keep working.
+
+An ESLint or Ruff rule that Code Sentinel does not already report is still shown. `no-debugger`, `prefer-const`, and `F401` are examples.
+
+## Explain this error
+
+The lightbulb on a Code Sentinel underline (including one that came from ESLint or Ruff) includes **Explain this error**. It opens the same AI Explanation panel used for function summaries and writes the explanation one word at a time.
+
+The explanation is a few short sentences: why the code is wrong, and how to fix it. The request uses `codeSentinel.ai.baseUrl`, `codeSentinel.ai.model`, and the API key stored by **Code Sentinel: Set AI API Key**. The key stays in VS Code Secret Storage. It is not written to `settings.json`. Without a key, the panel tells you to set one. `codeSentinel.explain.enabled` hides the lightbulb item.
 
 ## Quick fixes
 
@@ -209,6 +269,10 @@ test("inside the range", () => {
 | `codeSentinel.analysis.enabled` | `true` | Live diagnostics. |
 | `codeSentinel.analysis.debounceMs` | `400` | Wait after a keystroke before analysing. |
 | `codeSentinel.analysis.strict` | `false` | `strictNullChecks` and `noImplicitAny` for TypeScript files. |
+| `codeSentinel.lint.preset` | `recommended` | ESLint preset when the project has no ESLint config: `recommended`, `strict`, or `react`. |
+| `codeSentinel.eslint.enabled` | `true` | ESLint diagnostics for JavaScript and TypeScript. |
+| `codeSentinel.ruff.enabled` | `true` | Ruff diagnostics for Python. |
+| `codeSentinel.explain.enabled` | `true` | **Explain this error** on the lightbulb. Uses the saved API key. |
 | `codeSentinel.complexity.enabled` | `true` | Length, cyclomatic complexity, and nesting warnings. |
 | `codeSentinel.complexity.maxLines` | `40` | Maximum function length. |
 | `codeSentinel.complexity.maxCyclomatic` | `10` | Maximum branch score. |
@@ -259,6 +323,7 @@ Layout:
 
 ```
 src/analyze     TypeScript program host, diagnostics, extra rules
+src/lint        ESLint, Ruff, presets, overlap filtering, Explain this error
 src/hover       JSDoc formatting, MDN entries, npm and Node links
 src/testgen     function extraction, literals, heuristics, AI plan
 src/runner      codec, child process, vm prelude
@@ -269,6 +334,9 @@ examples        files to open with F5
 ## Limitations
 
 - Analysis is one file at a time. Path aliases, project `types`, and installed `@types` packages are not loaded, so some real type errors stay hidden and some globals are `any`.
+- ESLint runs inside the extension host after the existing checks, on the same debounce. The first file can take a moment while ESLint loads. The built-in preset is not type-aware. A project config that sets `parserOptions.project` uses whatever that config already declares.
+- Ruff's WebAssembly build does not read a config file by itself. Code Sentinel passes the nearest config, follows a relative `extend`, and applies `per-file-ignores` by file name. A config outside the workspace, or an `extend` Code Sentinel cannot read, is not applied.
+- Explain this error is a short reading of one underline. It is not a patch. Fix with AI is still the action that edits the file.
 - Complexity treats `&&`, `||`, and `??` as branches and does not understand early-return refactors for you. It only points at the function that crossed a threshold.
 - Security checks are pattern and syntax checks in the current file. They miss secrets that are built at runtime, and they do not model data flow into `exec`.
 - A promise saved in a variable and awaited later is still reported. The check is local to the call.
@@ -303,6 +371,6 @@ Hover shows the signature and docstring of a function you defined, and a short d
 - Quick fixes cover `===`, `await`, unused names, and unreachable code, plus Fix with AI when a key is set. More diagnostics can grow the same list.
 - Passing quick tests can be saved as a `node:test`, Jest, or Vitest file. Running that file in the project's own test script is still up to the project.
 - Hover can explain a JavaScript or TypeScript function in plain English when an API key is saved, and falls back to JSDoc without one.
-- Python diagnostics, hover, and quick tests are included. Other languages can follow the same shape. The Python runner is a `python3` process with a timeout, not a filesystem sandbox.
+- Python diagnostics, hover, and quick tests are included, and Ruff lints the same files. Other languages can follow the same shape. The Python runner is a `python3` process with a timeout, not a filesystem sandbox.
 - Project-aware TypeScript: respect `tsconfig.json` and the packages already installed in the workspace.
 - Publish to the Marketplace under a real publisher id, with the screenshots above.

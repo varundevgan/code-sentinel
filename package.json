@@ -1,7 +1,7 @@
 {
   "name": "code-sentinel",
   "displayName": "Code Sentinel",
-  "description": "Live JavaScript and TypeScript checks, docs on hover, and quick sandboxed tests for the function under your cursor.",
+  "description": "Live JavaScript, TypeScript, and Python checks, with ESLint, Ruff, docs on hover, and quick sandboxed tests.",
   "version": "0.1.0",
   "publisher": "codesentinel",
   "license": "MIT",
@@ -33,7 +33,9 @@
     "diagnostics",
     "testing",
     "hover",
-    "python"
+    "python",
+    "eslint",
+    "ruff"
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
@@ -52,7 +54,8 @@
     "onCommand:codeSentinel.fixAllWithAi",
     "onCommand:codeSentinel.showFileProblems",
     "onCommand:codeSentinel.generateJsDoc",
-    "onCommand:codeSentinel.testAiConnection"
+    "onCommand:codeSentinel.testAiConnection",
+    "onCommand:codeSentinel.explainError"
   ],
   "contributes": {
     "commands": [
@@ -130,6 +133,11 @@
         "command": "codeSentinel.hover.showAi",
         "title": "Open the AI explanation",
         "category": "Code Sentinel"
+      },
+      {
+        "command": "codeSentinel.explainError",
+        "title": "Explain this error",
+        "category": "Code Sentinel"
       }
     ],
     "menus": {
@@ -140,6 +148,10 @@
         },
         {
           "command": "codeSentinel.hover.showAi",
+          "when": "false"
+        },
+        {
+          "command": "codeSentinel.explainError",
           "when": "false"
         }
       ],
@@ -177,6 +189,27 @@
           "type": "boolean",
           "default": false,
           "description": "Enable TypeScript strict checks (strict null checks and implicit any) for TypeScript files."
+        },
+        "codeSentinel.lint.preset": {
+          "type": "string",
+          "enum": ["recommended", "strict", "react"],
+          "default": "recommended",
+          "description": "Built-in ESLint preset used when the workspace has no ESLint config. Recommended is the ESLint and typescript-eslint recommended rules. Strict adds no-var, prefer-const, curly, and a few stricter TypeScript rules. React adds the React and React Hooks rules. A project ESLint config replaces the preset."
+        },
+        "codeSentinel.eslint.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run ESLint on JavaScript and TypeScript files and show the results as Code Sentinel diagnostics."
+        },
+        "codeSentinel.ruff.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run Ruff on Python files and show the results as Code Sentinel diagnostics."
+        },
+        "codeSentinel.explain.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show Explain this error on the lightbulb of a Code Sentinel underline. The request uses the saved AI API key and is not written to settings.json."
         },
         "codeSentinel.complexity.enabled": {
           "type": "boolean",
@@ -226,7 +259,11 @@
         },
         "codeSentinel.jsdoc.mode": {
           "type": "string",
-          "enum": ["auto", "manual", "off"],
+          "enum": [
+            "auto",
+            "manual",
+            "off"
+          ],
           "default": "auto",
           "description": "auto writes a JSDoc after you leave a function unchanged. manual keeps Add JSDoc on the lightbulb only. off turns JSDoc generation off. Handwritten comments are never replaced."
         },
@@ -264,7 +301,10 @@
         },
         "codeSentinel.hover.defaultTab": {
           "type": "string",
-          "enum": ["explanation", "ai"],
+          "enum": [
+            "explanation",
+            "ai"
+          ],
           "default": "explanation",
           "description": "Which section leads the hover. explanation shows the docs first. ai shows a cached summary first, then the docs. Generating still happens in the side panel."
         },
@@ -294,7 +334,11 @@
         },
         "codeSentinel.testing.framework": {
           "type": "string",
-          "enum": ["node", "jest", "vitest"],
+          "enum": [
+            "node",
+            "jest",
+            "vitest"
+          ],
           "default": "node",
           "description": "Style of the saved test file. node uses node:test and node:assert/strict. jest and vitest use expect."
         },
@@ -379,7 +423,7 @@
     "watch": "node esbuild.js --watch",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node esbuild.js && tsx --test test/*.test.ts",
-    "package": "npm run compile && vsce package --no-dependencies --allow-missing-repository"
+    "package": "npm run compile && vsce package --allow-missing-repository"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
@@ -388,5 +432,15 @@
     "esbuild": "^0.24.2",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"
+  },
+  "dependencies": {
+    "@astral-sh/ruff-wasm-nodejs": "^0.17.6",
+    "@eslint/js": "^9.39.4",
+    "eslint": "^9.39.4",
+    "eslint-plugin-react": "^7.37.5",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "toml": "^5.0.1",
+    "typescript-eslint": "^8.74.0"
   }
 }

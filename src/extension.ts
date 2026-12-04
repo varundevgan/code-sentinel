@@ -3,6 +3,7 @@ import { testAiConnection } from "./ai/connection";
 import { modelSettingSource } from "./ai/chat";
 import { AI_SECRET_KEY, readConfig } from "./config";
 import { isSupportedDocument, SUPPORTED_SELECTOR } from "./documents";
+import { forgetFixes } from "./lint/fixes";
 import { AnalysisController } from "./ui/analysis";
 import { FileActionsController } from "./ui/fileActions";
 import { HealthModel, StatusBarController } from "./ui/health";
@@ -86,6 +87,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.window.onDidChangeActiveTextEditor(syncActive),
     vscode.workspace.onDidCloseTextDocument((document) => {
       diagnostics.delete(document.uri);
+      forgetFixes(document.uri.toString());
     }),
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration("codeSentinel")) {
@@ -114,6 +116,7 @@ export function activate(context: vscode.ExtensionContext): void {
       if (!anchor) return;
       return hoverProvider.showAi(anchor);
     }),
+    vscode.commands.registerCommand("codeSentinel.explainError", (uri?: string, problem?: unknown) => hoverProvider.explainError(uri, problem)),
   );
 
   for (const document of vscode.workspace.textDocuments) analysis.schedule(document);

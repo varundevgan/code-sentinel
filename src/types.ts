@@ -1,5 +1,12 @@
 export type Severity = "error" | "warning" | "information" | "hint";
 
+export interface LintFix {
+  title: string;
+  edits: Array<{ start: number; end: number; newText: string }>;
+  /** The lightbulb marks this edit as the one to run on Enter. */
+  preferred?: boolean;
+}
+
 export interface AnalysisDiagnostic {
   message: string;
   severity: Severity;
@@ -8,6 +15,8 @@ export interface AnalysisDiagnostic {
   start: number;
   length: number;
   tags?: Array<"unnecessary" | "deprecated">;
+  /** ESLint or Ruff edits. The editor stores these beside the diagnostic. */
+  fixes?: LintFix[];
 }
 
 export interface AnalysisResult {

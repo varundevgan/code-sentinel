@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { lintPreset, type LintPreset } from "./lint/presets";
 import { testFramework } from "./testgen/save";
 import { asBoolean, asNonEmptyString, clampNumber } from "./util";
 
@@ -11,6 +12,10 @@ export interface SentinelConfig {
   statusBarEnabled: boolean;
   debounceMs: number;
   strict: boolean;
+  lintPreset: LintPreset;
+  eslintEnabled: boolean;
+  ruffEnabled: boolean;
+  explainEnabled: boolean;
   complexityEnabled: boolean;
   complexityMaxLines: number;
   complexityMaxCyclomatic: number;
@@ -54,6 +59,10 @@ export function readConfig(): SentinelConfig {
     statusBarEnabled: asBoolean(config.get("statusBar.enabled"), true),
     debounceMs: clampNumber(config.get("analysis.debounceMs"), 400, 50, 5000),
     strict: asBoolean(config.get("analysis.strict"), false),
+    lintPreset: lintPreset(config.get("lint.preset")),
+    eslintEnabled: asBoolean(config.get("eslint.enabled"), true),
+    ruffEnabled: asBoolean(config.get("ruff.enabled"), true),
+    explainEnabled: asBoolean(config.get("explain.enabled"), true),
     complexityEnabled: asBoolean(config.get("complexity.enabled"), true),
     complexityMaxLines: clampNumber(config.get("complexity.maxLines"), 40, 5, 500),
     complexityMaxCyclomatic: clampNumber(config.get("complexity.maxCyclomatic"), 10, 2, 100),

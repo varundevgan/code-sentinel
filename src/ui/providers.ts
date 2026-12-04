@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import { readConfig } from "../config";
+import { readExplainErrorArgument, snippetAround } from "../lint/explainError";
 import { isSupportedDocument, virtualFileName } from "../documents";
 import { ExplainCache, findExplainTarget, findPythonExplainTarget, type ExplainTarget } from "../hover/explain";
 import { getHover, SIGNATURE_HINT, type HoverInfo } from "../hover/hover";
@@ -20,6 +21,28 @@ export class SentinelHoverProvider implements vscode.HoverProvider, vscode.Dispo
     output?: Pick<vscode.OutputChannel, "appendLine">,
   ) {
     this.panel = new AiHoverPanel(secrets, output, this.explanations);
+  }
+
+  async explainError(uri: string | undefined, argument: unknown): Promise<void> {
+    const parsed = readExplainErrorArgument(argument);
+    if (!uri || !parsed) {
+      this.panel.showMessage("Put the cursor on an underlined problem and choose Explain this error.");
+      return;
+    }
+    let document: vscode.TextDocument;
+    try {
+      document = await vscode.workspace.openTextDocument(vscode.Uri.parse(uri));
+    } catch (error) {
+      this.panel.showMessage(`Could not open the file (${error instanceof Error ? error.message : "unknown error"}).`);
+      return;
+    }
+    const language = document.languageId === "python" ? "Python" : document.languageId.startsWith("typescript") ? "TypeScript" : "JavaScript";
+    this.panel.explainProblem({
+      code: parsed.code,
+      message: parsed.message,
+      language,
+      snippet: snippetAround(document.getText(), parsed.start, parsed.length),
+    });
   }
 
   async showAi(anchor: HoverAnchor): Promise<void> {
