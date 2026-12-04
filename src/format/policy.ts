@@ -8,8 +8,12 @@ export function isFormatLanguage(languageId: string | undefined): boolean {
 }
 
 /**
- * Code Sentinel's own save hook. VS Code's editor.formatOnSave already calls the
- * default formatter, so this stays quiet then. A different default formatter also wins.
+ * Code Sentinel's own save hook.
+ * Another extension's default formatter wins, so a Prettier or Ruff extension the user
+ * already chose keeps the save. When Editor: Format On Save is on and Code Sentinel is
+ * the default formatter, VS Code calls the provider and this hook stays quiet.
+ * When no default formatter is set, this hook still formats, because Shift+Alt+F and
+ * Editor: Format On Save would otherwise wait for a formatter the user has not picked.
  */
 export function shouldFormatOnSave(input: {
   enabled: boolean;
@@ -19,8 +23,14 @@ export function shouldFormatOnSave(input: {
   defaultFormatter: string | undefined;
 }): boolean {
   if (!input.enabled || !input.onSave || !isFormatLanguage(input.languageId)) return false;
-  if (input.editorFormatOnSave) return false;
   const formatter = input.defaultFormatter?.trim();
   if (formatter && formatter !== EXTENSION_ID) return false;
+  if (input.editorFormatOnSave && formatter === EXTENSION_ID) return false;
   return true;
+}
+
+export function otherDefaultFormatter(formatter: string | undefined): string | undefined {
+  const value = formatter?.trim();
+  if (!value || value === EXTENSION_ID) return undefined;
+  return value;
 }

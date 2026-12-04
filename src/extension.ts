@@ -43,7 +43,7 @@ export function activate(context: vscode.ExtensionContext): void {
     providedCodeActionKinds: [vscode.CodeActionKind.QuickFix, vscode.CodeActionKind.Source, vscode.CodeActionKind.Source.append("codeSentinel")],
   });
   const jsdocCodeLens = vscode.languages.registerCodeLensProvider(SUPPORTED_SELECTOR, jsdocLenses);
-  const formatting = new FormatController(output);
+  const formatting = new FormatController(output, context.extensionPath);
 
   health.setFlags({
     analysisEnabled: readConfig().analysisEnabled,
@@ -120,6 +120,7 @@ export function activate(context: vscode.ExtensionContext): void {
       return hoverProvider.showAi(anchor);
     }),
     vscode.commands.registerCommand("codeSentinel.explainError", (uri?: string, problem?: unknown) => hoverProvider.explainError(uri, problem)),
+    vscode.commands.registerCommand("codeSentinel.formatDocument", () => formatting.formatActiveEditor()),
   );
 
   for (const document of vscode.workspace.textDocuments) analysis.schedule(document);

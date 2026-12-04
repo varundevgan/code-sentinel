@@ -3,9 +3,9 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
-import { formatSource } from "../src/format/format";
+import { formatSource, formatStatus } from "../src/format/format";
 import { EXTENSION_ID, shouldFormatOnSave } from "../src/format/policy";
-import { prettierOrigin } from "../src/format/prettier";
+import { formatWithStandalonePrettier, isPrettierLoadError, prettierOrigin, readStaticPrettierConfig } from "../src/format/prettier";
 
 function tempDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), "code-sentinel-format-"));
@@ -24,8 +24,10 @@ describe("format on save policy", () => {
     assert.equal(shouldFormatOnSave(base), true);
     assert.equal(shouldFormatOnSave({ ...base, onSave: false }), false);
     assert.equal(shouldFormatOnSave({ ...base, enabled: false }), false);
-    assert.equal(shouldFormatOnSave({ ...base, editorFormatOnSave: true }), false);
+    assert.equal(shouldFormatOnSave({ ...base, editorFormatOnSave: true }), true);
+    assert.equal(shouldFormatOnSave({ ...base, editorFormatOnSave: true, defaultFormatter: EXTENSION_ID }), false);
     assert.equal(shouldFormatOnSave({ ...base, defaultFormatter: "esbenp.prettier-vscode" }), false);
+    assert.equal(shouldFormatOnSave({ ...base, editorFormatOnSave: true, defaultFormatter: "vscode.typescript-language-features" }), false);
     assert.equal(shouldFormatOnSave({ ...base, defaultFormatter: EXTENSION_ID }), true);
     assert.equal(shouldFormatOnSave({ ...base, defaultFormatter: "  " }), true);
     assert.equal(shouldFormatOnSave({ ...base, languageId: "python" }), true);
@@ -153,6 +155,22 @@ describe("prettier formatting", () => {
       root: dir,
     });
     assert.equal(outcome.kind, "error");
+  });
+});
+
+describe("standalone prettier fallback", () => {
+  it("formats without the dynamic import entry and still reads a JSON config", async () => {
+    const dir = tempDir();
+    fs.writeFileSync(path.join(dir, ".prettierrc.json"), JSON.stringify({ singleQuote: true, semi: false }));
+    const filePath = path.join(dir, "sample.js");
+    const text = await formatWithStandalonePrettier('const x = "hi"\n', filePath, readStaticPrettierConfig(filePath, dir));
+    assert.equal(text, "const x = 'hi'\n");
+    const syntax = new SyntaxError("Unexpected token (1:10)");
+    assert.equal(isPrettierLoadError(syntax), false);
+    const load = new Error("Cannot find module '/prettier/index.mjs'");
+    assert.equal(isPrettierLoadError(load), true);
+    assert.equal(formatStatus({ kind: "error", message: "Cannot find module 'prettier'" })?.level, "error");
+    assert.match(formatStatus({ kind: "error", message: "Cannot find module 'prettier'" })?.text ?? "", /could not format/);
   });
 });
 

@@ -1,6 +1,7 @@
-# Formatting and Fix all for Python. Open this next to examples/format-me.js.
+# Formatting and Fix all for Python. Open this in the Extension Development Host
+# (F5, "Try formatting and Fix all"), then run Code Sentinel: Format Document.
 #
-# Format Document uses Ruff, not Prettier. Prettier has no official Python parser.
+# That command uses Ruff, not Prettier. Prettier has no official Python parser.
 # There is no ruff.toml here, so the built-in settings apply (line length 100).
 # examples/with-ruff/ is the case where a project Ruff config is used.
 #

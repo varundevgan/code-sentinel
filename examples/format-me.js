@@ -1,8 +1,11 @@
-// Formatting and Fix all. Press F5 and choose "Try formatting and Fix all",
-// or open this file in the Extension Development Host.
+// Formatting and Fix all. Press F5 and choose "Try formatting and Fix all".
+// That opens this file in the Extension Development Host, a second window.
+// Run the command in that window, not in the window where you pressed F5.
 //
-// Format Document (Shift+Alt+F) rewrites the spacing with Prettier.
-// If the editor asks for a default formatter, choose Code Sentinel.
+// Command Palette: Code Sentinel: Format Document.
+// That command formats this file with Prettier even when another formatter is
+// the default. Shift+Alt+F uses VS Code's default formatter, which may be the
+// built-in JavaScript formatter or a picker, so it can leave the file unchanged.
 // This folder has no Prettier config, so Prettier's defaults apply:
 // semicolons, double quotes, two-space indent, print width 80.
 // Set codeSentinel.format.onSave to true and save to format on save.

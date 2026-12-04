@@ -11,6 +11,17 @@ export type FormatOutcome =
 
 const MAX_CHARS = 200_000;
 
+/** Message for an explicit format request. A successful format has no message; the edit is the result. */
+export function formatStatus(outcome: FormatOutcome): { level: "error" | "info"; text: string } | undefined {
+  if (outcome.kind === "formatted") return undefined;
+  if (outcome.kind === "error") return { level: "error", text: `Code Sentinel could not format this file: ${outcome.message}` };
+  if (outcome.kind === "unchanged") return { level: "info", text: "Code Sentinel: this file is already formatted." };
+  if (outcome.reason === "too-large") return { level: "info", text: "Code Sentinel left this file alone because it is larger than 200 KB." };
+  if (outcome.reason === "disabled") return { level: "info", text: "Code Sentinel formatting is turned off. Enable codeSentinel.format.enabled." };
+  if (outcome.reason === "changed") return { level: "info", text: "The file changed while Code Sentinel was formatting. Run Code Sentinel: Format Document again." };
+  return { level: "info", text: "Code Sentinel formats JavaScript, TypeScript, JSX, TSX, and Python." };
+}
+
 /**
  * JavaScript and TypeScript go through Prettier. Python goes through Ruff.
  * Prettier has no official Python parser, so Python is not sent to it.

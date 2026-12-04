@@ -58,7 +58,8 @@
     "onCommand:codeSentinel.showFileProblems",
     "onCommand:codeSentinel.generateJsDoc",
     "onCommand:codeSentinel.testAiConnection",
-    "onCommand:codeSentinel.explainError"
+    "onCommand:codeSentinel.explainError",
+    "onCommand:codeSentinel.formatDocument"
   ],
   "contributes": {
     "commands": [
@@ -141,6 +142,12 @@
         "command": "codeSentinel.explainError",
         "title": "Explain this error",
         "category": "Code Sentinel"
+      },
+      {
+        "command": "codeSentinel.formatDocument",
+        "title": "Format Document",
+        "category": "Code Sentinel",
+        "icon": "$(whitespace)"
       }
     ],
     "menus": {
@@ -163,9 +170,19 @@
           "command": "codeSentinel.fixAll",
           "when": "config.codeSentinel.actions.titleButtons && codeSentinel.hasFixable && (resourceLangId == javascript || resourceLangId == typescript || resourceLangId == javascriptreact || resourceLangId == typescriptreact || resourceLangId == python)",
           "group": "navigation@1"
+        },
+        {
+          "command": "codeSentinel.formatDocument",
+          "when": "config.codeSentinel.format.enabled && (resourceLangId == javascript || resourceLangId == typescript || resourceLangId == javascriptreact || resourceLangId == typescriptreact || resourceLangId == python)",
+          "group": "navigation@2"
         }
       ],
       "editor/context": [
+        {
+          "command": "codeSentinel.formatDocument",
+          "when": "editorLangId == javascript || editorLangId == typescript || editorLangId == javascriptreact || editorLangId == typescriptreact || editorLangId == python",
+          "group": "codeSentinel@0"
+        },
         {
           "command": "codeSentinel.generateAndRunTests",
           "when": "editorLangId == javascript || editorLangId == typescript || editorLangId == javascriptreact || editorLangId == typescriptreact",
@@ -221,12 +238,12 @@
         "codeSentinel.format.enabled": {
           "type": "boolean",
           "default": true,
-          "description": "Format JavaScript and TypeScript with Prettier, and Python with Ruff, from Format Document. A project Prettier config (.prettierrc, prettier.config, or the prettier key in package.json) is used when one exists. Otherwise Prettier's defaults are used. Python uses the project Ruff config when one exists, because Prettier does not format Python. Turn this off to stop Code Sentinel from formatting."
+          "description": "Allow Code Sentinel to format JavaScript and TypeScript with Prettier, and Python with Ruff. Run Code Sentinel: Format Document to format the open file. A project Prettier config is used when one exists. Otherwise Prettier's defaults are used. Python uses the project Ruff config when one exists, because Prettier does not format Python."
         },
         "codeSentinel.format.onSave": {
           "type": "boolean",
           "default": false,
-          "description": "Format supported files when they are saved. Off by default. Does nothing while Editor: Format On Save is already on, and does nothing when another extension is the default formatter for that language."
+          "description": "Format with Prettier or Ruff when the file is saved. Off by default. Skipped when another extension is the default formatter for that language. When Editor: Format On Save is on and Code Sentinel is already the default formatter, VS Code performs that save and this switch does not format a second time."
         },
         "codeSentinel.complexity.enabled": {
           "type": "boolean",

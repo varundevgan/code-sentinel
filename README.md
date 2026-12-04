@@ -129,15 +129,15 @@ With no Prettier config, Prettier's own defaults apply: print width 80, two-spac
 
 Python is not formatted with Prettier. Prettier has no official Python parser, and the community plugins are not accurate enough to ship. Python files are formatted with Ruff's formatter, through the same WebAssembly build that lints them. A project `ruff.toml`, `.ruff.toml`, or `[tool.ruff]` table is used, including format options and line length. With no Ruff config, the built-in settings apply: line length 100, spaces, and double quotes.
 
-`codeSentinel.format.enabled` turns formatting off. Format Document then changes nothing. `codeSentinel.format.onSave` formats when the file is saved. It is off by default, so saving does not rewrite a file until you opt in. The save hook does nothing while `editor.formatOnSave` is already on, because VS Code calls the default formatter itself. It also does nothing when `editor.defaultFormatter` for that language is another extension, so a Prettier or Ruff formatter you already chose keeps the save.
+**Code Sentinel: Format Document** formats the open file with Prettier or Ruff. It does that even when another extension is the default formatter. The command is in the Command Palette, the editor right-click menu, and the editor title bar. **Shift+Alt+F** is VS Code's Format Document. It uses `editor.defaultFormatter`. Until that is set to `codesentinel.code-sentinel`, VS Code may show a formatter picker or run the built-in JavaScript formatter, and the file does not change. After you set the default formatter, Shift+Alt+F and `editor.formatOnSave` use Code Sentinel too.
 
-The first **Format Document** asks you to pick a default formatter if you have not chosen one. Pick **Code Sentinel**. You can also set `editor.defaultFormatter` to `codesentinel.code-sentinel` for `[javascript]`, `[typescript]`, `[javascriptreact]`, `[typescriptreact]`, and `[python]`. After that, **Shift+Alt+F** and `editor.formatOnSave` use Code Sentinel. The separate `codeSentinel.format.onSave` switch is for when `editor.formatOnSave` is off.
+`codeSentinel.format.enabled` turns formatting off. The command then tells you it is off. `codeSentinel.format.onSave` formats when the file is saved. It is off by default. It stays off while another extension is the default formatter for that language, and the first save in that situation says so. When `editor.formatOnSave` is on and Code Sentinel is already the default formatter, VS Code calls Code Sentinel and the extra save hook does not format a second time. When `editor.formatOnSave` is on but no default formatter is chosen, the Code Sentinel save setting still formats the file.
 
 `examples/format-me.js` is indented loosely and has no Prettier config next to it. `examples/with-prettier/sample.js` picks up single quotes and no semicolons from the `.prettierrc.json` in that folder. `examples/format_me.py` is the Python case.
 
-To try both features, press **F5** and choose **Try formatting and Fix all**. That opens `examples/format-me.js` and `examples/format_me.py` in the Extension Development Host. **Shift+Alt+F** formats the active file. Then run **Code Sentinel: Fix all problems in file** from the Command Palette, the lightbulb, or the editor title. One undo puts those fixes back. Turn on `codeSentinel.format.onSave` and save if you want the format step on save. Open `examples/with-prettier/sample.js` in the same window to see a project Prettier config win.
+To try both features, press **F5** and choose **Try formatting and Fix all**. A second window opens, the Extension Development Host, on `examples/format-me.js` and `examples/format_me.py`. In that window, run **Code Sentinel: Format Document**. The spacing changes in the editor. Then run **Code Sentinel: Fix all problems in file**. One undo puts those fixes back. Open `examples/with-prettier/sample.js` in the same window to see a project Prettier config win. Turn on `codeSentinel.format.onSave` in that window and save if you want the format step on save.
 
-Files over 200 KB are left alone. A syntax error is not formatted, and the save still completes. The Code Sentinel output channel records the reason.
+Files over 200 KB are left alone. A syntax error is not formatted, and the save still completes. The failure is an error message, and the same text is in the Code Sentinel output channel. If the extension host cannot load Prettier's dynamic import, formatting uses Prettier's standalone build instead. That fallback reads JSON configs, the `prettier` key in `package.json`, and `.editorconfig`.
 
 ## One underline for one issue
 
@@ -295,7 +295,7 @@ test("inside the range", () => {
 | `codeSentinel.ruff.enabled` | `true` | Ruff diagnostics for Python. |
 | `codeSentinel.explain.enabled` | `true` | **Explain this error** on the lightbulb. Uses the saved API key. |
 | `codeSentinel.format.enabled` | `true` | Format JavaScript and TypeScript with Prettier, and Python with Ruff. |
-| `codeSentinel.format.onSave` | `false` | Format on save. Off until you turn it on. Skipped when another formatter already owns save. |
+| `codeSentinel.format.onSave` | `false` | Format on save with Prettier or Ruff. Off until you turn it on. Skipped when another extension is the default formatter. |
 | `codeSentinel.complexity.enabled` | `true` | Length, cyclomatic complexity, and nesting warnings. |
 | `codeSentinel.complexity.maxLines` | `40` | Maximum function length. |
 | `codeSentinel.complexity.maxCyclomatic` | `10` | Maximum branch score. |
@@ -360,7 +360,9 @@ examples        files to open with F5
 - Analysis is one file at a time. Path aliases, project `types`, and installed `@types` packages are not loaded, so some real type errors stay hidden and some globals are `any`.
 - ESLint runs inside the extension host after the existing checks, on the same debounce. The first file can take a moment while ESLint loads. The built-in preset is not type-aware. A project config that sets `parserOptions.project` uses whatever that config already declares.
 - Ruff's WebAssembly build does not read a config file by itself. Code Sentinel passes the nearest config, follows a relative `extend`, and applies `per-file-ignores` by file name. A config outside the workspace, or an `extend` Code Sentinel cannot read, is not applied.
+- **Code Sentinel: Format Document** is the command that formats the open file. Shift+Alt+F uses whatever `editor.defaultFormatter` is set to.
 - Formatting covers JavaScript, TypeScript, JSX, TSX, and Python. Prettier does not format Python here; Ruff does. JSON, CSS, Markdown, and HTML are left alone, because Code Sentinel does not activate for them.
+- If Prettier's normal loader fails inside the extension host, the standalone build is used. That path reads JSON configs, `package.json`, and `.editorconfig`. A `prettier.config.js` or YAML config needs the full Prettier module.
 - Ruff's WebAssembly diagnostics do not say whether a fix is safe. Fix all applies rules whose autofix is always safe in Ruff 0.17.6, plus unused imports (`F401`) outside `__init__.py`. Other Ruff fixes stay on the lightbulb. That includes fixes that are only sometimes safe, such as removing an `f` prefix or trailing whitespace inside a multiline string, and fixes that can change behavior, such as `== None` or deleting an unused assignment.
 - Fix all applies one non-overlapping set of lint edits on top of the Code Sentinel fixes. A lint edit that overlaps another is skipped. Run Fix all again, or use the lightbulb, for the one that was left.
 - ESLint suggestions are not part of Fix all. The lightbulb still lists them.
