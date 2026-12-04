@@ -46,9 +46,11 @@ describe("hover tabs", () => {
   });
 
   it("renders loading, a result, and a retry button in the side panel", () => {
-    const loading = renderAiPanel({ name: "classify", status: "loading", nonce: "n1" });
-    assert.match(loading, /Loading explanation for <strong>classify<\/strong>/);
-    assert.equal(loading.includes("<button"), false);
+    const waiting = renderAiPanel({ name: "classify", status: "streaming", summary: "", nonce: "n1" });
+    assert.match(waiting, /class="caret"/);
+    assert.equal(/Loading/.test(waiting), false);
+    assert.equal(/explanation for[\s\S]*\d+s/.test(waiting), false);
+    assert.equal(waiting.includes("<button"), false);
 
     const ready = renderAiPanel({ name: "classify", status: "ready", summary: "Groups items by a label.", nonce: "n2" });
     assert.match(ready, /Groups items by a label\./);

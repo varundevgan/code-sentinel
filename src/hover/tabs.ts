@@ -56,16 +56,12 @@ export function renderFunctionHover(input: {
   return input.defaultTab === "ai" ? `${ai}\n\n${explanation}` : `${explanation}\n\n${ai}`;
 }
 
-export type AiPanelStatus = "loading" | "streaming" | "ready" | "error" | "no-key" | "off";
+export type AiPanelStatus = "streaming" | "ready" | "error" | "no-key" | "off";
 
-export function renderAiPanel(input: { name: string; status: AiPanelStatus; summary?: string; error?: string; nonce: string; elapsedSeconds?: number }): string {
+export function renderAiPanel(input: { name: string; status: AiPanelStatus; summary?: string; error?: string; nonce: string }): string {
   const title = escapeHtml(input.name || "Function");
   let body = "<p>Hover a function name and choose Open AI Explanation.</p>";
-  if (input.status === "loading") {
-    const elapsed = input.elapsedSeconds && input.elapsedSeconds > 0 ? ` ${input.elapsedSeconds}s` : "";
-    body = `<p>Loading explanation for <strong>${title}</strong>…${elapsed}</p>`;
-  }
-  else if (input.status === "streaming") {
+  if (input.status === "streaming") {
     body = `<h2>${title}</h2><p><span id="stream">${escapeHtml(input.summary ?? "")}</span><span id="cursor" class="caret"></span></p>`;
   }
   else if (input.status === "ready") body = `<h2>${title}</h2><p>${escapeHtml(input.summary?.trim() || "The model did not return an explanation.")}</p>`;
@@ -75,7 +71,7 @@ export function renderAiPanel(input: { name: string; status: AiPanelStatus; summ
     const partial = input.summary?.trim() ? `<p>${escapeHtml(input.summary.trim())}</p>` : "";
     body = `${partial}<p>${escapeHtml(input.error?.trim() || "The explanation failed.")}</p>`;
   }
-  const retry = input.status === "loading" || input.status === "streaming" ? "" : `<p><button id="retry" type="button">Retry</button></p>`;
+  const retry = input.status === "streaming" ? "" : `<p><button id="retry" type="button">Retry</button></p>`;
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -99,7 +95,7 @@ window.addEventListener("message", (event) => {
   const message = event.data;
   if (message && message.type === "delta" && stream) stream.textContent = String(message.text ?? "");
 });
-if (stream) vscode.postMessage({ type: "ready" });
+if (stream) vscode.postMessage({ type: "ready", nonce: "${escapeHtml(input.nonce)}" });
 </script>
 </body>
 </html>`;
