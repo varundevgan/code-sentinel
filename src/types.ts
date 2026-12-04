@@ -5,6 +5,11 @@ export interface LintFix {
   edits: Array<{ start: number; end: number; newText: string }>;
   /** The lightbulb marks this edit as the one to run on Enter. */
   preferred?: boolean;
+  /**
+   * Fix all may apply this edit. ESLint suggestions and unsafe Ruff fixes are false.
+   * The lightbulb still offers them.
+   */
+  safe?: boolean;
 }
 
 export interface AnalysisDiagnostic {

@@ -1,4 +1,6 @@
 import { analyze } from "../analyze/analyze";
+import type { ExternalAutoFix } from "../lint/safeFixes";
+import { fixKey } from "../lint/fixes";
 import type { AnalysisDiagnostic } from "../types";
 import { applyEdits, quickFixesFor, type FixDiagnostic, type SourceEdit } from "./edits";
 
@@ -112,6 +114,48 @@ export function resolveJavaScriptFixAll(source: string, fileName: string): FixAl
     diagnostics: first,
     reanalyze: (updated) => analyze(updated, fileName).diagnostics,
   });
+}
+
+/**
+ * Native Code Sentinel fixes, then safe ESLint and Ruff fixes, as one edit list
+ * in the original source. A lint edit that overlaps a native edit, or an earlier
+ * lint edit, is left out. Unsafe lint edits are not passed in.
+ */
+export function resolveFixAllWithLint(input: {
+  source: string;
+  fileName: string;
+  diagnostics: readonly FixDiagnostic[];
+  lintFixes?: readonly ExternalAutoFix[];
+  reanalyze?: (source: string) => readonly FixDiagnostic[];
+}): FixAllResolution {
+  const native = resolveFixAll(input);
+  const lintFixes = input.lintFixes ?? [];
+  const nativeKeys = new Set((input.reanalyze ? input.reanalyze(input.source) : []).map((diagnostic) => fixKey(diagnostic)));
+  const externalKeys = new Set(input.diagnostics.filter((diagnostic) => !nativeKeys.has(fixKey(diagnostic))).map((diagnostic) => fixKey(diagnostic)));
+  if (lintFixes.length === 0 && externalKeys.size === 0) return native;
+
+  const accepted = native.edits.map((edit) => ({ ...edit }));
+  const applied = new Set<string>();
+  const groups = lintFixes.map((fix, index) => ({ fix, index }));
+  groups.sort((left, right) => earliest(left.fix.edits) - earliest(right.fix.edits) || left.index - right.index);
+  for (const group of groups) {
+    if (group.fix.edits.length === 0) continue;
+    if (group.fix.edits.some((edit) => accepted.some((existing) => overlaps(existing, edit)))) continue;
+    for (const edit of group.fix.edits) {
+      if (!accepted.some((existing) => sameEdit(existing, edit))) accepted.push({ ...edit });
+    }
+    const key = fixKey(group.fix);
+    if (externalKeys.has(key)) applied.add(key);
+  }
+
+  const preview = applyEdits(input.source, accepted);
+  const nativeLeft = input.reanalyze ? input.reanalyze(preview).length : 0;
+  return {
+    edits: accepted,
+    fixed: native.fixed + applied.size,
+    manual: nativeLeft + (externalKeys.size - applied.size),
+    preview,
+  };
 }
 
 export function fixAllSummary(fixed: number, manual: number): string {

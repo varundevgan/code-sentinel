@@ -42,6 +42,8 @@ describe("ruff", () => {
     assert.ok(unused);
     assert.equal(unused.severity, "warning");
     assert.equal(source.slice(unused.start, unused.start + unused.length), "os");
+    assert.equal(unused.fixes?.[0]?.safe, true);
+    assert.equal(unused.fixes?.[0]?.preferred, true);
     const edited = applyEdits(source, unused.fixes![0]!.edits);
     assert.equal(edited.includes("import os"), false);
     assert.match(edited, /def greet/);

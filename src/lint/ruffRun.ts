@@ -3,6 +3,7 @@ import type { AnalysisDiagnostic, LintFix } from "../types";
 import { errorMessage } from "../util";
 import { positionToOffset } from "./positions";
 import { codeIgnored, loadRuffSettings, pathMatchesRuffPattern } from "./ruffConfig";
+import { ruffAutofixIsSafe } from "./ruffSafety";
 
 export interface RuffLintInput {
   source: string;
@@ -28,6 +29,7 @@ interface RuffDiagnostic {
 
 interface RuffWorkspace {
   check(contents: string): RuffDiagnostic[];
+  format(contents: string): string;
   free(): void;
 }
 
@@ -44,7 +46,7 @@ export async function lintWithRuff(input: RuffLintInput): Promise<AnalysisDiagno
   try {
     const workspace = await workspaceFor(loaded.settings);
     const found = workspace.check(input.source).flatMap((diagnostic) => {
-      const converted = fromRuff(input.source, diagnostic);
+      const converted = fromRuff(input.source, input.fileName, diagnostic);
       return converted ? [converted] : [];
     });
     const configDir = loaded.configPath ? path.dirname(loaded.configPath) : input.root;
@@ -64,6 +66,13 @@ export async function lintWithRuff(input: RuffLintInput): Promise<AnalysisDiagno
   }
 }
 
+/** Format one Python file with the same Ruff settings the linter uses. */
+export async function formatWithRuff(input: RuffLintInput): Promise<string> {
+  const loaded = loadRuffSettings(input.cwd, input.root);
+  const workspace = await workspaceFor(loaded.settings);
+  return workspace.format(input.source);
+}
+
 async function workspaceFor(settings: Record<string, unknown>): Promise<RuffWorkspace> {
   const key = JSON.stringify(settings);
   if (workspaceCache?.key === key) return workspaceCache.workspace;
@@ -77,7 +86,7 @@ async function workspaceFor(settings: Record<string, unknown>): Promise<RuffWork
   return workspace;
 }
 
-function fromRuff(source: string, diagnostic: RuffDiagnostic): AnalysisDiagnostic | undefined {
+function fromRuff(source: string, fileName: string, diagnostic: RuffDiagnostic): AnalysisDiagnostic | undefined {
   if (!diagnostic?.message || !diagnostic.start_location) return undefined;
   const start = positionToOffset(source, diagnostic.start_location.row, diagnostic.start_location.column);
   const end = positionToOffset(source, diagnostic.end_location.row, diagnostic.end_location.column);
@@ -85,7 +94,7 @@ function fromRuff(source: string, diagnostic: RuffDiagnostic): AnalysisDiagnosti
   const tags: Array<"unnecessary" | "deprecated"> = [];
   if (diagnostic.tags?.includes("unnecessary")) tags.push("unnecessary");
   if (diagnostic.tags?.includes("deprecated")) tags.push("deprecated");
-  const fixes = ruffFixes(source, code, diagnostic.fix);
+  const fixes = ruffFixes(source, fileName, code, diagnostic.fix);
   return {
     message: diagnostic.message,
     severity: ruffSeverity(code),
@@ -97,14 +106,14 @@ function fromRuff(source: string, diagnostic: RuffDiagnostic): AnalysisDiagnosti
   };
 }
 
-function ruffFixes(source: string, code: string, fix: RuffDiagnostic["fix"]): LintFix[] {
+function ruffFixes(source: string, fileName: string, code: string, fix: RuffDiagnostic["fix"]): LintFix[] {
   if (!fix?.edits?.length) return [];
   const edits = fix.edits.map((edit) => ({
     start: positionToOffset(source, edit.location.row, edit.location.column),
     end: positionToOffset(source, edit.end_location.row, edit.end_location.column),
     newText: edit.content ?? "",
   }));
-  return [{ title: fix.message || `Fix this ${code} problem`, edits, preferred: true }];
+  return [{ title: fix.message || `Fix this ${code} problem`, edits, preferred: true, safe: ruffAutofixIsSafe(code, fileName) }];
 }
 
 function ruffSeverity(code: string): AnalysisDiagnostic["severity"] {

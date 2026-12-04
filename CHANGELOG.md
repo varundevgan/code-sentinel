@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Format JavaScript and TypeScript with Prettier, using the project config when one exists, and format Python with Ruff. **Code Sentinel: Format Document** formats the open file even when another formatter is the default. Format on save is off until `codeSentinel.format.onSave` is turned on. A formatting failure is shown in a message, not only in the output channel.
+- Fix all applies safe ESLint and Ruff fixes together with the existing Code Sentinel fixes, in one undo. ESLint suggestions and unsafe Ruff fixes stay on the lightbulb.
 - ESLint diagnostics for JavaScript and TypeScript, using the project config and its plugins when one exists, otherwise a Recommended, Strict, or React preset.
 - Ruff diagnostics for Python, using the project config when one exists, otherwise a built-in select.
 - Explain this error on the lightbulb, using the existing AI settings and the API key in Secret Storage.

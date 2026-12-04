@@ -5,6 +5,7 @@ Code Sentinel watches the JavaScript, TypeScript, and Python you are editing and
 It adds these things on top of the editor:
 
 - **Live diagnostics** for syntax errors, undefined names, unused locals, unreachable code, `==` where `===` was meant, promises that are never awaited, functions that are too long, too branched, or nested too deeply, and a few common security mistakes. JavaScript and TypeScript also go through ESLint. Python also goes through Ruff. Errors are red, warnings are yellow, and the Problems panel lists them under the source **Code Sentinel**.
+- **Formatting** for JavaScript and TypeScript with Prettier, and for Python with Ruff. Format on save stays off until you turn it on.
 - **Docs on hover** for your own JSDoc, common built-ins (with an MDN link), and imports (npm, or Node.js docs for built-in modules). The signature line is left to the editor, so it is not shown twice. When an AI API key is saved, hovering a JavaScript or TypeScript function also adds a plain-English summary. Python hover shows docstrings and docs.python.org links.
 - **Quick tests** for the function under the cursor. JavaScript and TypeScript cases come from `@example` tags, an optional OpenAI-compatible model, or a small heuristic, and run in a child process. Python cases come from doctest `>>>` lines, the same kind of model, or a heuristic, and run in `python3`.
 
@@ -43,7 +44,7 @@ npx @vscode/vsce package --allow-missing-repository
 code --install-extension code-sentinel-0.1.0.vsix
 ```
 
-The package includes the ESLint preset dependencies and the Ruff WebAssembly build, so the `.vsix` is larger than the extension script alone. Do not pass `--no-dependencies`, or ESLint and Ruff will be missing from the install.
+The package includes the ESLint preset dependencies, Prettier, and the Ruff WebAssembly build, so the `.vsix` is larger than the extension script alone. Do not pass `--no-dependencies`, or ESLint, Prettier, and Ruff will be missing from the install.
 
 Then open any `.js`, `.jsx`, `.ts`, or `.tsx` file. The publisher name `codesentinel` in `package.json` is a placeholder for a real Marketplace publisher.
 
@@ -104,7 +105,7 @@ The preset does not turn on rules Code Sentinel already reports itself: unused n
 
 ### Quick fixes from ESLint
 
-When ESLint provides a fix or a suggestion, the lightbulb offers it. The edit is a normal text edit and can be undone. `codeSentinel.fixes.enabled` turns these off together with the other quick fixes. Fix all does not apply ESLint fixes. Those stay on the lightbulb so a project rule cannot rewrite the file in one shot.
+When ESLint provides a fix or a suggestion, the lightbulb offers it. The edit is a normal text edit and can be undone. `codeSentinel.fixes.enabled` turns these off together with the other quick fixes. Fix all applies the automatic ESLint fix, the same edit `eslint --fix` would apply. Suggestions stay on the lightbulb. A suggestion is a choice, and some of them change behavior.
 
 ## Ruff
 
@@ -112,11 +113,31 @@ Python files are linted with Ruff 0.17, through the official WebAssembly build (
 
 Code Sentinel looks from the file's folder up to the workspace root for `ruff.toml`, `.ruff.toml`, or a `[tool.ruff]` table in `pyproject.toml`. That config is passed to Ruff. A relative `extend` is read and merged. `extend-select` and `extend-ignore` are appended. `per-file-ignores` are applied to the file name after the check, because the WebAssembly API lints a string and does not see the path. `examples/with-ruff/` selects only `F401`, so the built-in rules are not added.
 
-When no Ruff config exists, the built-in select is `E`, `F`, `W`, `I`, `UP`, and `B` (pycodestyle, Pyflakes, warnings, isort, pyupgrade, and bugbear), with `E501` (line length) ignored. The target is Python 3.11 and the line length is 100. `examples/lint_ruff.py` has an unused `os` import. The lightbulb can remove it.
+When no Ruff config exists, the built-in select is `E`, `F`, `W`, `I`, `UP`, and `B` (pycodestyle, Pyflakes, warnings, isort, pyupgrade, and bugbear), with `E501` (line length) ignored. The target is Python 3.11 and the line length is 100. `examples/lint_ruff.py` has an unused `os` import. The lightbulb can remove it. Fix all applies that removal too, because it is a safe Ruff fix. A fix that can change behavior, such as `== None`, stays on the lightbulb.
 
 Syntax errors from Ruff are red. Unused imports and most style findings are yellow. `codeSentinel.ruff.enabled` turns the pass off. The existing Python syntax, complexity, and security checks still run while `codeSentinel.python.enabled` is on. A config that cannot be parsed is one warning, and the built-in select is used for that file.
 
 User-level Ruff config outside the workspace is not loaded. `per-file-ignores` patterns use `*` within a path segment and `**` across segments.
+
+## Formatting
+
+Code Sentinel formats the languages it already checks, so the separate Prettier extension is optional.
+
+JavaScript and TypeScript, including JSX and TSX, are formatted with Prettier 3, which ships with the extension. Config is discovered the same way the Prettier CLI does it: `.prettierrc`, `.prettierrc.*`, `prettier.config.*`, and a `prettier` key in `package.json`. The nearest config wins. `.editorconfig` fills in indent and line-ending options when the Prettier config does not set them. `.prettierignore` is respected. When the project has its own Prettier 2 or newer installed, that copy is used, so the project's version and plugins stay in charge. Otherwise the copy in the extension is used.
+
+With no Prettier config, Prettier's own defaults apply: print width 80, two-space indents, semicolons, double quotes, trailing commas where the language allows them, and LF line endings.
+
+Python is not formatted with Prettier. Prettier has no official Python parser, and the community plugins are not accurate enough to ship. Python files are formatted with Ruff's formatter, through the same WebAssembly build that lints them. A project `ruff.toml`, `.ruff.toml`, or `[tool.ruff]` table is used, including format options and line length. With no Ruff config, the built-in settings apply: line length 100, spaces, and double quotes.
+
+**Code Sentinel: Format Document** formats the open file with Prettier or Ruff. It does that even when another extension is the default formatter. The command is in the Command Palette, the editor right-click menu, and the editor title bar. **Shift+Alt+F** is VS Code's Format Document. It uses `editor.defaultFormatter`. Until that is set to `codesentinel.code-sentinel`, VS Code may show a formatter picker or run the built-in JavaScript formatter, and the file does not change. After you set the default formatter, Shift+Alt+F and `editor.formatOnSave` use Code Sentinel too.
+
+`codeSentinel.format.enabled` turns formatting off. The command then tells you it is off. `codeSentinel.format.onSave` formats when the file is saved. It is off by default. It stays off while another extension is the default formatter for that language, and the first save in that situation says so. When `editor.formatOnSave` is on and Code Sentinel is already the default formatter, VS Code calls Code Sentinel and the extra save hook does not format a second time. When `editor.formatOnSave` is on but no default formatter is chosen, the Code Sentinel save setting still formats the file.
+
+`examples/format-me.js` is indented loosely and has no Prettier config next to it. `examples/with-prettier/sample.js` picks up single quotes and no semicolons from the `.prettierrc.json` in that folder. `examples/format_me.py` is the Python case.
+
+To try both features, press **F5** and choose **Try formatting and Fix all**. A second window opens, the Extension Development Host, on `examples/format-me.js` and `examples/format_me.py`. In that window, run **Code Sentinel: Format Document**. The spacing changes in the editor. Then run **Code Sentinel: Fix all problems in file**. One undo puts those fixes back. Open `examples/with-prettier/sample.js` in the same window to see a project Prettier config win. Turn on `codeSentinel.format.onSave` in that window and save if you want the format step on save.
+
+Files over 200 KB are left alone. A syntax error is not formatted, and the save still completes. The failure is an error message, and the same text is in the Code Sentinel output channel. If the extension host cannot load Prettier's dynamic import, formatting uses Prettier's standalone build instead. That fallback reads JSON configs, the `prettier` key in `package.json`, and `.editorconfig`.
 
 ## One underline for one issue
 
@@ -147,7 +168,7 @@ When `codeSentinel.fixes.ai` is on and an API key is saved, the lightbulb also s
 
 ### Fix all in file
 
-**Code Sentinel: Fix all problems in file** applies every safe fix in the active file in one step. Undo puts them all back. A message says how many were fixed and how many still need a manual edit. Overlapping edits are applied from the top of the file, identical inserts (two `async` keywords on the same function) are kept once, and the file is checked again so a skipped edit can run after the one that blocked it.
+**Code Sentinel: Fix all problems in file** applies every safe fix in the active file in one step. That includes the Code Sentinel fixes above and the safe ESLint and Ruff fixes. Undo puts them all back. A message says how many were fixed and how many still need a manual edit. Overlapping edits are applied from the top of the file, a Code Sentinel fix wins when a lint fix covers the same span, identical inserts (two `async` keywords on the same function) are kept once, and the file is checked again so a skipped Code Sentinel edit can run after the one that blocked it.
 
 You can start it from any of these places:
 
@@ -157,7 +178,7 @@ You can start it from any of these places:
 - The shield in the status bar, or the **N problems — Fix all** CodeLens on the first line. Both open a list of every problem in the file. **Fix all** is the first item. Choosing a problem jumps to it.
 - The editor title bar button, and the **N fixable** status item next to the shield. Both run Fix all directly. They stay put when you scroll. Each one is hidden when the file has no Code Sentinel problems.
 
-`codeSentinel.fixes.fixAll` turns that off. Python warnings are listed, but they are not rewritten automatically. `examples/fix-all.js` is a short file made for this command.
+`codeSentinel.fixes.fixAll` turns that off. Safe Ruff fixes are included. Python security and complexity warnings are listed and are not rewritten, because they have no safe automatic edit. An ESLint suggestion is not applied. A Ruff fix that can change behavior is not applied either; the lightbulb still offers it. `examples/format-me.js` shows both: `==` and the extra `!!` cast are fixed together, and the `\a` suggestion is left alone. `examples/format_me.py` removes the unused import. `examples/fix-all.js` is still the short file for the original JavaScript fixes.
 
 **Fix all with AI…** is a separate item. It appears only when an API key is saved. It writes the suggested edits to the output channel and waits for you to choose Apply. It is not part of the automatic Fix all, and it does not run on save.
 
@@ -273,6 +294,8 @@ test("inside the range", () => {
 | `codeSentinel.eslint.enabled` | `true` | ESLint diagnostics for JavaScript and TypeScript. |
 | `codeSentinel.ruff.enabled` | `true` | Ruff diagnostics for Python. |
 | `codeSentinel.explain.enabled` | `true` | **Explain this error** on the lightbulb. Uses the saved API key. |
+| `codeSentinel.format.enabled` | `true` | Format JavaScript and TypeScript with Prettier, and Python with Ruff. |
+| `codeSentinel.format.onSave` | `false` | Format on save with Prettier or Ruff. Off until you turn it on. Skipped when another extension is the default formatter. |
 | `codeSentinel.complexity.enabled` | `true` | Length, cyclomatic complexity, and nesting warnings. |
 | `codeSentinel.complexity.maxLines` | `40` | Maximum function length. |
 | `codeSentinel.complexity.maxCyclomatic` | `10` | Maximum branch score. |
@@ -280,7 +303,7 @@ test("inside the range", () => {
 | `codeSentinel.security.enabled` | `true` | `eval`, hard-coded secrets, HTML sinks, and concatenated `exec`. |
 | `codeSentinel.fixes.enabled` | `true` | Quick fixes for `===`, `await`, unused names, and unreachable code. |
 | `codeSentinel.fixes.ai` | `true` | **Fix with AI** when an API key is saved. The edit can be undone. |
-| `codeSentinel.fixes.fixAll` | `true` | **Fix all** for the safe automatic fixes in the current file. |
+| `codeSentinel.fixes.fixAll` | `true` | **Fix all** for safe Code Sentinel, ESLint, and Ruff fixes in the current file. |
 | `codeSentinel.jsdoc.mode` | `auto` | `auto` writes JSDoc after idle time. `manual` keeps Add JSDoc only. `off` disables it. |
 | `codeSentinel.jsdoc.autoDelayMs` | `5000` | How long a function must stay unchanged before automatic JSDoc runs. |
 | `codeSentinel.actions.titleButtons` | `true` | Title bar button for Fix all, only when the file has problems. |
@@ -324,6 +347,7 @@ Layout:
 ```
 src/analyze     TypeScript program host, diagnostics, extra rules
 src/lint        ESLint, Ruff, presets, overlap filtering, Explain this error
+src/format      Prettier for JavaScript and TypeScript, Ruff format for Python
 src/hover       JSDoc formatting, MDN entries, npm and Node links
 src/testgen     function extraction, literals, heuristics, AI plan
 src/runner      codec, child process, vm prelude
@@ -336,6 +360,12 @@ examples        files to open with F5
 - Analysis is one file at a time. Path aliases, project `types`, and installed `@types` packages are not loaded, so some real type errors stay hidden and some globals are `any`.
 - ESLint runs inside the extension host after the existing checks, on the same debounce. The first file can take a moment while ESLint loads. The built-in preset is not type-aware. A project config that sets `parserOptions.project` uses whatever that config already declares.
 - Ruff's WebAssembly build does not read a config file by itself. Code Sentinel passes the nearest config, follows a relative `extend`, and applies `per-file-ignores` by file name. A config outside the workspace, or an `extend` Code Sentinel cannot read, is not applied.
+- **Code Sentinel: Format Document** is the command that formats the open file. Shift+Alt+F uses whatever `editor.defaultFormatter` is set to.
+- Formatting covers JavaScript, TypeScript, JSX, TSX, and Python. Prettier does not format Python here; Ruff does. JSON, CSS, Markdown, and HTML are left alone, because Code Sentinel does not activate for them.
+- If Prettier's normal loader fails inside the extension host, the standalone build is used. That path reads JSON configs, `package.json`, and `.editorconfig`. A `prettier.config.js` or YAML config needs the full Prettier module.
+- Ruff's WebAssembly diagnostics do not say whether a fix is safe. Fix all applies rules whose autofix is always safe in Ruff 0.17.6, plus unused imports (`F401`) outside `__init__.py`. Other Ruff fixes stay on the lightbulb. That includes fixes that are only sometimes safe, such as removing an `f` prefix or trailing whitespace inside a multiline string, and fixes that can change behavior, such as `== None` or deleting an unused assignment.
+- Fix all applies one non-overlapping set of lint edits on top of the Code Sentinel fixes. A lint edit that overlaps another is skipped. Run Fix all again, or use the lightbulb, for the one that was left.
+- ESLint suggestions are not part of Fix all. The lightbulb still lists them.
 - Explain this error is a short reading of one underline. It is not a patch. Fix with AI is still the action that edits the file.
 - Complexity treats `&&`, `||`, and `??` as branches and does not understand early-return refactors for you. It only points at the function that crossed a threshold.
 - Security checks are pattern and syntax checks in the current file. They miss secrets that are built at runtime, and they do not model data flow into `exec`.

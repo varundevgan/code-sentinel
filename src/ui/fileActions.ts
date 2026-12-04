@@ -11,7 +11,7 @@ export class FileActionsController implements vscode.Disposable {
   constructor() {
     this.fixableItem.name = "Code Sentinel Fix all";
     this.fixableItem.command = "codeSentinel.fixAll";
-    this.fixableItem.tooltip = "Fix all Code Sentinel problems in this file";
+    this.fixableItem.tooltip = "Fix all safe Code Sentinel, ESLint, and Ruff problems in this file";
     this.listener = vscode.Disposable.from(
       vscode.window.onDidChangeActiveTextEditor(() => this.refresh()),
       vscode.languages.onDidChangeDiagnostics((event) => {
