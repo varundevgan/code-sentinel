@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { postChat } from "../ai/chat";
 import { AiHttpError, chatCompletionsUrl, chatModelName, isGeminiTarget, userMessageForAiFailure } from "../ai/endpoint";
+import { postFreeTask } from "../ai/freeClient";
+import { usesFreeTier } from "../ai/route";
 import type { AiSettings } from "../testgen/ai";
 
 const SYSTEM_PROMPT = `You explain one underlined error or warning to a programmer who may not know the rule name.
@@ -68,6 +70,25 @@ export async function explainDiagnostic(input: {
   if (!input.bypassCache) {
     const cached = cache.get(key);
     if (cached) return cached;
+  }
+  if (usesFreeTier(input.settings) && input.settings.free) {
+    const result = await postFreeTask({
+      serverUrl: input.settings.free.serverUrl,
+      installId: input.settings.free.installId,
+      task: "explain-error",
+      payload: {
+        code: input.problem.code,
+        message: input.problem.message,
+        language: input.problem.language,
+        snippet: input.problem.snippet,
+      },
+      fetchImpl: input.fetchImpl,
+      timeoutMs: input.timeoutMs ?? 30_000,
+      log: input.log,
+    });
+    const summary = parseErrorExplanation(result.text);
+    cache.set(key, summary);
+    return summary;
   }
   const url = chatCompletionsUrl(input.settings.baseUrl);
   const model = chatModelName(input.settings.model);

@@ -1,4 +1,6 @@
 import { chatCompletionsUrl, chatModelName } from "../ai/endpoint";
+import { postFreeTask } from "../ai/freeClient";
+import { usesFreeTier } from "../ai/route";
 import type { AiSettings } from "../testgen/ai";
 import { errorMessage } from "../util";
 import type { FixDiagnostic, SourceEdit } from "./edits";
@@ -16,6 +18,25 @@ export async function requestAiFix(input: {
   fetchImpl?: typeof fetch;
 }): Promise<SourceEdit> {
   const fetchImpl = input.fetchImpl ?? fetch;
+  if (usesFreeTier(input.settings) && input.settings.free) {
+    const windowed = sourceWindow(input.source, input.diagnostic);
+    const result = await postFreeTask({
+      serverUrl: input.settings.free.serverUrl,
+      installId: input.settings.free.installId,
+      task: "fix",
+      payload: {
+        code: input.diagnostic.code,
+        message: input.diagnostic.message,
+        start: input.diagnostic.start,
+        length: input.diagnostic.length,
+        source: windowed.text,
+        sliceStart: windowed.sliceStart,
+      },
+      fetchImpl,
+      timeoutMs: 20_000,
+    });
+    return parseAiFix(result.text, input.source.length);
+  }
   const response = await fetchImpl(chatCompletionsUrl(input.settings.baseUrl), {
     method: "POST",
     headers: {
@@ -78,12 +99,13 @@ function userPrompt(source: string, diagnostic: FixDiagnostic): string {
   ].join("\n");
 }
 
-function sourceWindow(source: string, diagnostic: FixDiagnostic): { text: string; note: string } {
-  if (source.length <= 12_000) return { text: source, note: "The source below is the full file. Offsets are positions in it." };
+function sourceWindow(source: string, diagnostic: FixDiagnostic): { text: string; note: string; sliceStart: number } {
+  if (source.length <= 12_000) return { text: source, note: "The source below is the full file. Offsets are positions in it.", sliceStart: 0 };
   const start = Math.max(0, diagnostic.start - 2_000);
   const end = Math.min(source.length, diagnostic.start + diagnostic.length + 2_000);
   return {
     text: source.slice(start, end),
+    sliceStart: start,
     note: `The source below is a slice of a longer file. The slice starts at offset ${start}. Return absolute offsets in the full file.`,
   };
 }

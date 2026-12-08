@@ -6,7 +6,7 @@ It adds these things on top of the editor:
 
 - **Live diagnostics** for syntax errors, undefined names, unused locals, unreachable code, `==` where `===` was meant, promises that are never awaited, functions that are too long, too branched, or nested too deeply, and a few common security mistakes. JavaScript and TypeScript also go through ESLint. Python also goes through Ruff. Errors are red, warnings are yellow, and the Problems panel lists them under the source **Code Sentinel**.
 - **Formatting** for JavaScript and TypeScript with Prettier, and for Python with Ruff. Format on save stays off until you turn it on.
-- **Docs on hover** for your own JSDoc, common built-ins (with an MDN link), and imports (npm, or Node.js docs for built-in modules). The signature line is left to the editor, so it is not shown twice. When an AI API key is saved, hovering a JavaScript or TypeScript function also adds a plain-English summary. Python hover shows docstrings and docs.python.org links.
+- **Docs on hover** for your own JSDoc, common built-ins (with an MDN link), and imports (npm, or Node.js docs for built-in modules). The signature line is left to the editor, so it is not shown twice. Hovering a JavaScript or TypeScript function also adds a plain-English summary, using the free AI tier or your own API key. Python hover shows docstrings and docs.python.org links.
 - **JSDoc for every function in the file** from the book icon at the top right of the editor, the right-click menu, or **Code Sentinel: Add JSDoc to All Functions**. Functions that already have a comment are skipped. One undo removes the new comments.
 - **Quick tests** for the function under the cursor. JavaScript and TypeScript cases come from `@example` tags, an optional OpenAI-compatible model, or a small heuristic, and run in a child process. Python cases come from doctest `>>>` lines, the same kind of model, or a heuristic, and run in `python3`.
 
@@ -150,7 +150,7 @@ An ESLint or Ruff rule that Code Sentinel does not already report is still shown
 
 The lightbulb on a Code Sentinel underline (including one that came from ESLint or Ruff) includes **Explain this error**. It opens the same AI Explanation panel used for function summaries and writes the explanation one word at a time.
 
-The explanation is a few short sentences: why the code is wrong, and how to fix it. The request uses `codeSentinel.ai.baseUrl`, `codeSentinel.ai.model`, and the API key stored by **Code Sentinel: Set AI API Key**. The key stays in VS Code Secret Storage. It is not written to `settings.json`. Without a key, the panel tells you to set one. `codeSentinel.explain.enabled` hides the lightbulb item.
+The explanation is a few short sentences: why the code is wrong, and how to fix it. With your own API key, the request uses `codeSentinel.ai.baseUrl` and `codeSentinel.ai.model`. The key stays in VS Code Secret Storage. It is not written to `settings.json`. Without a key, the panel uses the free tier. When that limit is reached, it tells you how to add a key. `codeSentinel.explain.enabled` hides the lightbulb item.
 
 ## Quick fixes
 
@@ -165,7 +165,7 @@ The lightbulb on a Code Sentinel diagnostic offers an edit you can undo.
 
 `codeSentinel.fixes.enabled` turns these off. `examples/demo.js` has one of each: `==`, an unused local, an unreachable `return`, two floating promises, and a missing name. The first four get a lightbulb fix. `notDefined` does not, because guessing a name is not safe.
 
-When `codeSentinel.fixes.ai` is on and an API key is saved, the lightbulb also shows **Fix with AI**. Choosing it asks the same OpenAI-compatible endpoint used for test generation and applies the returned edit. Undo puts the code back. The before and after text is written to the Code Sentinel output channel. Without a key, the action is hidden.
+When `codeSentinel.fixes.ai` is on, the lightbulb also shows **Fix with AI**. Choosing it asks the same OpenAI-compatible endpoint used for test generation when you have saved a key, or the free tier otherwise, and applies the returned edit. Undo puts the code back. The before and after text is written to the Code Sentinel output channel.
 
 ### Fix all in file
 
@@ -181,7 +181,7 @@ You can start it from any of these places:
 
 `codeSentinel.fixes.fixAll` turns that off. Safe Ruff fixes are included. Python security and complexity warnings are listed and are not rewritten, because they have no safe automatic edit. An ESLint suggestion is not applied. A Ruff fix that can change behavior is not applied either; the lightbulb still offers it. `examples/format-me.js` shows both: `==` and the extra `!!` cast are fixed together, and the `\a` suggestion is left alone. `examples/format_me.py` removes the unused import. `examples/fix-all.js` is still the short file for the original JavaScript fixes.
 
-**Fix all with AI…** is a separate item. It appears only when an API key is saved. It writes the suggested edits to the output channel and waits for you to choose Apply. It is not part of the automatic Fix all, and it does not run on save.
+**Fix all with AI…** is a separate item. It uses your API key when one is saved, and the free tier otherwise. It writes the suggested edits to the output channel and waits for you to choose Apply. It is not part of the automatic Fix all, and it does not run on save.
 
 ## Generate JSDoc
 
@@ -189,7 +189,7 @@ Leave a function alone for about five seconds (`codeSentinel.jsdoc.autoDelayMs`)
 
 A comment is added only when the function has no syntax error, the cursor is not inside it, and you are not still typing. Callbacks such as `items.map(x => x)` are skipped, and files over 200 KB are skipped. Opening a file does not document every function; a function has to change first.
 
-Without an API key, the comment is a template: a sentence from the name (`classify` becomes `Classify.`), `@param` for each parameter, `@returns`, plus `@async` and `@throws` when they apply. With an API key, the model writes the sentence. Results are cached by the function body, and one function is sent at a time. If the request fails, the template is used. A later edit that only adds or removes a parameter keeps the sentences you already have and updates the `@param` list. A change to the function body asks the model for a new sentence when a key is saved.
+The free tier, or your own API key when one is saved, writes the sentence. Results are cached by the function body, and one function is sent at a time. If the request fails or the free daily limit is reached, the comment is a template: a sentence from the name (`classify` becomes `Classify.`), `@param` for each parameter, `@returns`, plus `@async` and `@throws` when they apply. A later edit that only adds or removes a parameter keeps the sentences you already have and updates the `@param` list. A change to the function body asks the model for a new sentence through the free tier or a saved key.
 
 Generated comments end with `@generated code-sentinel` and a hash. A handwritten `/** */` comment is never replaced. If you edit a generated comment, the hash no longer matches and Code Sentinel leaves it alone. Python functions get the same treatment, with the tag inside the docstring. A one-line `def f(): return 1` is skipped.
 
@@ -199,7 +199,7 @@ Each function that still has no comment keeps an **Add JSDoc** CodeLens and ligh
 
 A progress notification runs while the model writes comments, and also for a template pass when the file has more than six undocumented functions. The notification can be cancelled while the model is working, and then the file is left unchanged. When it finishes, a message reports the result, for example `Added JSDoc to 7 functions, skipped 3 that already had docs.`
 
-With an API key, descriptions come from the same OpenAI-compatible model as the rest of Code Sentinel. Without a key, each comment is a template: a sentence from the name (`classify` becomes `Classify.`), `@param` for each parameter with the name and a type when one can be read from a TypeScript annotation or from how the parameter is used, and `@returns`. `@async` and `@throws` are added when they apply. Python functions in the same command get a docstring instead. If the model response for a function cannot be used, that function keeps the template and the summary says so.
+With your own API key, descriptions come from that provider and are not counted against the free daily cap. Without a key, the free tier writes them until the daily limit is reached. After that, or if a response cannot be used, the comment is a template: a sentence from the name (`classify` becomes `Classify.`), `@param` for each parameter with the name and a type when one can be read from a TypeScript annotation or from how the parameter is used, and `@returns`. `@async` and `@throws` are added when they apply. Python functions in the same command get a docstring instead. If the model response for a function cannot be used, that function keeps the template and the summary says so.
 
 `codeSentinel.jsdoc.mode` is `auto` by default. `manual` keeps the lightbulb, the per-function command, and **Add JSDoc to All Functions**, and does not write on idle. `off` turns JSDoc generation off and hides the title-bar button. `examples/needs-jsdoc.js` is the short file for the whole-file command: `already` has a comment and stays untouched. `examples/auto-jsdoc.js` has one handwritten function, which should stay untouched, and one function with no comment.
 
@@ -250,13 +250,13 @@ Supported targets are top-level functions, `const` arrow functions, methods on a
 
 Arguments and expected values must be literals: numbers, strings, booleans, `null`, `undefined`, arrays, and objects. `2 + 3` is not evaluated. `@example` cases always run, in addition to generated ones.
 
-### When there is no API key
+### When the free tier or your key is unavailable
 
-Cases are chosen from the parameter names and from JSDoc or TypeScript types. `count` is exercised with `0`, `-1`, and `1`. `label` is exercised with `""`. `items` is exercised with `[]`. These cases only check that the function does not throw. The output shows the actual return value.
+Cases are chosen from the parameter names and from JSDoc or TypeScript types. `count` is exercised with `0`, `-1`, and `1`. `label` is exercised with `""`. `items` is exercised with `[]`. These cases only check that the function does not throw. The output shows the actual return value. This is the fallback when the free tier or your own key does not return usable cases.
 
 ### When an API key is set
 
-**Code Sentinel: Set AI API Key** stores the key in VS Code Secret Storage. It is not written to `settings.json`. Requests go to `{baseUrl}/chat/completions` with `Authorization: Bearer …`. The defaults are `https://api.openai.com/v1` and `gpt-4o-mini`. Point the base URL at any OpenAI-compatible server.
+**Code Sentinel: Set AI API Key** stores the key in VS Code Secret Storage. It is not written to `settings.json`. The command asks for Gemini, OpenAI, or another OpenAI-compatible provider, and can open https://aistudio.google.com/apikey for a free Gemini key. Requests then go to `{baseUrl}/chat/completions` with `Authorization: Bearer …`. The defaults before you pick a provider are `https://api.openai.com/v1` and `gpt-4o-mini`. Gemini uses `https://generativelanguage.googleapis.com/v1beta/openai` and `gemini-3.5-flash-lite`. Your key is not counted against the free daily cap.
 
 If the request fails or the response is not usable JSON, Code Sentinel says so in the output channel and falls back to the heuristic cases. **Code Sentinel: Test AI Connection** sends a short request and reports the HTTP status, the model, and how long it took.
 
@@ -290,6 +290,30 @@ test("inside the range", () => {
 
 `jest` uses global `expect`. `vitest` imports `expect` and `test` from `vitest`. Objects and arrays use deep equality. Turn the lens off with `codeSentinel.testing.saveToFile`. The source file has to be saved on disk first.
 
+## AI features: free tier vs your own key
+
+Fix with AI, Explain this error, AI hover explanations, AI test generation, and JSDoc work without an API key. Those requests go to Code Sentinel's free server (`codeSentinel.ai.freeServerUrl`, default `https://code-sentinel-api.vercel.app`). The server allows 20 requests per install per day. When 5 or fewer are left, Code Sentinel says so. When the day is used up, a message offers **Add API key** and **Get a Gemini key**.
+
+**Code Sentinel: Set AI API Key** asks which provider you use. Gemini is the first choice and can open https://aistudio.google.com/apikey, where Google issues a free key. Choosing Gemini saves the OpenAI-compatible Gemini base URL and `gemini-3.5-flash-lite`. OpenAI and any other OpenAI-compatible API are the other presets. The key is stored in VS Code Secret Storage and is not written to `settings.json`.
+
+A saved key is used for every AI feature and is not counted against the free daily cap. Requests go to `codeSentinel.ai.baseUrl` with that key. **Code Sentinel: Clear AI API Key** returns you to the free tier. **Code Sentinel: Test AI Connection** checks whichever route is active. On the free tier, that check uses one of the daily requests.
+
+If a free request fails, or the daily cap is reached, test generation falls back to heuristic cases and JSDoc falls back to a template.
+
+The server that holds the operator's Gemini key is in `server/`. Deploy steps are in `server/README.md`. The key is an environment variable on that host. It is not in this repository and it is not in the extension package.
+
+### Privacy
+
+The free server receives an anonymous install id and the code the feature needs:
+
+- The install id is a random UUID created once and stored in the extension's global state. It is not your name, email, or account.
+- Hover explanations and JSDoc send the function source. Explain this error sends the rule, the message, and a few lines around the underline. Fix with AI sends the diagnostic and the file text, or a window around the diagnostic when the file is long. Test generation sends that function.
+- The server does not receive your API key, the file path, or the workspace name. It builds the prompt itself and only accepts these Code Sentinel tasks, so it is not a general chat endpoint.
+- The server sends that prompt to Google Gemini with the operator's API key.
+- Counters live in Redis, keyed by the install id and a hash of the IP address, and expire at the end of the UTC day or the rate-limit window. The IP is used only to slow down bursts.
+
+A request made with your own key does not contact the free server. It goes to the provider in `codeSentinel.ai.baseUrl`.
+
 ## Configuration
 
 | Setting | Default | What it does |
@@ -300,7 +324,7 @@ test("inside the range", () => {
 | `codeSentinel.lint.preset` | `recommended` | ESLint preset when the project has no ESLint config: `recommended`, `strict`, or `react`. |
 | `codeSentinel.eslint.enabled` | `true` | ESLint diagnostics for JavaScript and TypeScript. |
 | `codeSentinel.ruff.enabled` | `true` | Ruff diagnostics for Python. |
-| `codeSentinel.explain.enabled` | `true` | **Explain this error** on the lightbulb. Uses the saved API key. |
+| `codeSentinel.explain.enabled` | `true` | **Explain this error** on the lightbulb. Uses your key, or the free tier. |
 | `codeSentinel.format.enabled` | `true` | Format JavaScript and TypeScript with Prettier, and Python with Ruff. |
 | `codeSentinel.format.onSave` | `false` | Format on save with Prettier or Ruff. Off until you turn it on. Skipped when another extension is the default formatter. |
 | `codeSentinel.complexity.enabled` | `true` | Length, cyclomatic complexity, and nesting warnings. |
@@ -309,7 +333,7 @@ test("inside the range", () => {
 | `codeSentinel.complexity.maxDepth` | `4` | Maximum nesting depth. |
 | `codeSentinel.security.enabled` | `true` | `eval`, hard-coded secrets, HTML sinks, and concatenated `exec`. |
 | `codeSentinel.fixes.enabled` | `true` | Quick fixes for `===`, `await`, unused names, and unreachable code. |
-| `codeSentinel.fixes.ai` | `true` | **Fix with AI** when an API key is saved. The edit can be undone. |
+| `codeSentinel.fixes.ai` | `true` | **Fix with AI**. Uses your key, or the free tier. The edit can be undone. |
 | `codeSentinel.fixes.fixAll` | `true` | **Fix all** for safe Code Sentinel, ESLint, and Ruff fixes in the current file. |
 | `codeSentinel.jsdoc.mode` | `auto` | `auto` writes JSDoc after idle time. `manual` keeps Add JSDoc and Add JSDoc to All Functions. `off` disables both, including the title-bar button. |
 | `codeSentinel.jsdoc.autoDelayMs` | `5000` | How long a function must stay unchanged before automatic JSDoc runs. |
@@ -325,7 +349,8 @@ test("inside the range", () => {
 | `codeSentinel.testing.saveToFile` | `true` | **Save as test file** after a run with passing cases. |
 | `codeSentinel.testing.framework` | `node` | `node` (node:test/assert), `jest`, or `vitest`. |
 | `codeSentinel.statusBar.enabled` | `true` | Status bar summary. |
-| `codeSentinel.ai.baseUrl` | `https://api.openai.com/v1` | OpenAI-compatible origin. |
+| `codeSentinel.ai.freeServerUrl` | `https://code-sentinel-api.vercel.app` | Free AI server used when no API key is saved. |
+| `codeSentinel.ai.baseUrl` | `https://api.openai.com/v1` | OpenAI-compatible origin used with your own key. |
 | `codeSentinel.ai.model` | `gpt-4o-mini` | Model name. Gemini: `gemini-3.5-flash-lite`, without `models/`. |
 | `codeSentinel.ai.timeoutMs` | `30000` | How long the panel waits for the response body. Missing headers stop after 10 seconds. |
 | `codeSentinel.python.enabled` | `true` | Python syntax, complexity, and security diagnostics. |
@@ -407,7 +432,7 @@ Hover shows the signature and docstring of a function you defined, and a short d
 - The security checks above cover `eval`, hard-coded secrets, HTML sinks, and concatenated `exec`. Deeper taint tracking is still open.
 - Quick fixes cover `===`, `await`, unused names, and unreachable code, plus Fix with AI when a key is set. More diagnostics can grow the same list.
 - Passing quick tests can be saved as a `node:test`, Jest, or Vitest file. Running that file in the project's own test script is still up to the project.
-- Hover can explain a JavaScript or TypeScript function in plain English when an API key is saved, and falls back to JSDoc without one.
+- Hover can explain a JavaScript or TypeScript function in plain English through the free tier or your own API key, and falls back to JSDoc when that request fails.
 - Python diagnostics, hover, and quick tests are included, and Ruff lints the same files. Other languages can follow the same shape. The Python runner is a `python3` process with a timeout, not a filesystem sandbox.
 - Project-aware TypeScript: respect `tsconfig.json` and the packages already installed in the workspace.
 - Publish 0.1.0 to the VS Code Marketplace and Open VSX. The publisher id is `varundevgan`.

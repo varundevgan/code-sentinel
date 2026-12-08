@@ -1,5 +1,7 @@
 import * as vscode from "vscode";
-import { AI_SECRET_KEY, readConfig } from "../config";
+import { aiConfigured } from "../ai/route";
+import { resolveAiSettings } from "../ai/session";
+import { readConfig } from "../config";
 import { isSupportedDocument, virtualFileName } from "../documents";
 import {
   describeWithAi,
@@ -13,6 +15,7 @@ import {
   type DocDescription,
   type DocTarget,
 } from "../jsdoc/generate";
+import type { AiSettings } from "../testgen/ai";
 import { errorMessage } from "../util";
 
 const SOURCE_KIND = vscode.CodeActionKind.Source.append("codeSentinel");
@@ -108,11 +111,12 @@ export async function generateJsDoc(secrets: vscode.SecretStorage, uriString?: s
   }
   const version = document.version;
   const source = document.getText();
-  const apiKey = await readApiKey(secrets);
+  const settings = await resolveAiSettings(secrets);
+  const usingAi = aiConfigured(settings);
   let described = new Map<string, DocDescription>();
-  if (apiKey) {
+  if (usingAi) {
     await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "Code Sentinel is writing comments" }, async () => {
-      described = await describeTargets(targets, apiKey);
+      described = await describeTargets(targets, settings);
     });
   }
   if (document.version !== version || document.getText() !== source) {
@@ -127,7 +131,7 @@ export async function generateJsDoc(secrets: vscode.SecretStorage, uriString?: s
   const fromAi = targets.filter((target) => described.has(target.name)).length;
   const templates = targets.length - fromAi;
   const noun = document.languageId === "python" ? "docstring" : "JSDoc comment";
-  const detail = apiKey && templates > 0 ? ` ${templates} used a template because the AI response was not usable.` : "";
+  const detail = usingAi && templates > 0 ? ` ${templates} used a template because the AI response was not usable.` : "";
   void vscode.window.showInformationMessage(`Added a ${noun} to ${targets.length} function${targets.length === 1 ? "" : "s"}.${fromAi ? ` ${fromAi} written by the AI.` : ""}${detail} Undo removes them together.`);
 }
 
@@ -143,23 +147,24 @@ export async function addJsDocToAll(secrets: vscode.SecretStorage, uriString?: s
     void vscode.window.showInformationMessage(fileDocResultMessage({ added: 0, skipped: plan.skipped, kind: plan.kind }));
     return;
   }
-  const apiKey = await readApiKey(secrets);
+  const settings = await resolveAiSettings(secrets);
+  const usingAi = aiConfigured(settings);
   let described = new Map<string, DocDescription>();
-  if (apiKey || shouldShowDocProgress(plan.targets.length, false)) {
+  if (usingAi || shouldShowDocProgress(plan.targets.length, false)) {
     try {
       described = await vscode.window.withProgress(
         {
           location: vscode.ProgressLocation.Notification,
           title: "Code Sentinel",
-          cancellable: Boolean(apiKey),
+          cancellable: usingAi,
         },
         async (progress, token) => {
           const functions = `${plan.targets.length} function${plan.targets.length === 1 ? "" : "s"}`;
-          if (!apiKey) {
+          if (!usingAi) {
             progress.report({ message: plan.kind === "python" ? `Adding docstrings to ${functions}` : `Adding JSDoc to ${functions}` });
             return new Map<string, DocDescription>();
           }
-          const found = await describeTargets(plan.targets, apiKey, (index, total) => {
+          const found = await describeTargets(plan.targets, settings, (index, total) => {
             if (token.isCancellationRequested) throw new JsdocCancelled();
             progress.report({ message: docProgressMessage(index, total, plan.kind), increment: 100 / total });
           });
@@ -191,7 +196,7 @@ export async function addJsDocToAll(secrets: vscode.SecretStorage, uriString?: s
       skipped: plan.skipped,
       kind: plan.kind,
       fromAi,
-      hadKey: Boolean(apiKey),
+      hadKey: usingAi,
     }),
   );
 }
@@ -209,25 +214,12 @@ function jsdocIsEnabled(): boolean {
   return false;
 }
 
-async function readApiKey(secrets: Pick<vscode.SecretStorage, "get">): Promise<string | undefined> {
-  try {
-    return await secrets.get(AI_SECRET_KEY);
-  } catch {
-    return undefined;
-  }
-}
-
 async function describeTargets(
   targets: readonly DocTarget[],
-  apiKey: string,
+  settings: AiSettings,
   onBatch?: (index: number, total: number) => void,
 ): Promise<Map<string, DocDescription>> {
-  const config = readConfig();
-  return describeWithAi({
-    targets,
-    settings: { apiKey, baseUrl: config.aiBaseUrl, model: config.aiModel },
-    onBatch,
-  });
+  return describeWithAi({ targets, settings, onBatch });
 }
 
 /** Every insert is one WorkspaceEdit, so a single undo removes the whole batch. */

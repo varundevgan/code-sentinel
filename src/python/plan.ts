@@ -1,4 +1,6 @@
 import { chatCompletionsUrl, chatModelName } from "../ai/endpoint";
+import { postFreeTask } from "../ai/freeClient";
+import { aiConfigured, aiSourceLabel, usesFreeTier } from "../ai/route";
 import type { ExampleCase, TestCase } from "../types";
 import type { AiSettings } from "../testgen/ai";
 import { errorMessage } from "../util";
@@ -47,7 +49,7 @@ export async function buildPythonPlan(input: {
     origin: "example",
   }));
   let generated: TestCase[] = [];
-  if (input.ai?.apiKey) {
+  if (aiConfigured(input.ai)) {
     try {
       generated = await generatePythonCases({
         fn: input.fn,
@@ -55,7 +57,7 @@ export async function buildPythonPlan(input: {
         maxCases: input.maxCases,
         fetchImpl: input.fetchImpl,
       });
-      notes.push(`Generated ${generated.length} case${generated.length === 1 ? "" : "s"} with ${input.ai.model}.`);
+      notes.push(`Generated ${generated.length} case${generated.length === 1 ? "" : "s"} with ${aiSourceLabel(input.ai)}.`);
     } catch (error) {
       notes.push(`AI generation failed (${errorMessage(error)}). Fell back to heuristic cases.`);
       generated = pythonHeuristic(input.fn.params, input.maxCases);
@@ -70,6 +72,23 @@ export async function buildPythonPlan(input: {
 
 async function generatePythonCases(input: { fn: PyFunction; settings: AiSettings; maxCases: number; fetchImpl?: typeof fetch }): Promise<TestCase[]> {
   const fetchImpl = input.fetchImpl ?? fetch;
+  if (usesFreeTier(input.settings) && input.settings.free) {
+    const result = await postFreeTask({
+      serverUrl: input.settings.free.serverUrl,
+      installId: input.settings.free.installId,
+      task: "tests",
+      payload: {
+        language: "python",
+        name: input.fn.name,
+        signature: input.fn.signature,
+        source: input.fn.source,
+        docs: input.fn.docstring,
+      },
+      fetchImpl,
+      timeoutMs: 20_000,
+    });
+    return casesFromModelText(result.text, input.maxCases);
+  }
   const response = await fetchImpl(chatCompletionsUrl(input.settings.baseUrl), {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${input.settings.apiKey}` },
@@ -91,6 +110,10 @@ async function generatePythonCases(input: { fn: PyFunction; settings: AiSettings
   if (!response.ok) throw new Error(`AI request failed (${response.status}).`);
   const payload = JSON.parse(body) as { choices?: Array<{ message?: { content?: string } }> };
   const text = payload.choices?.[0]?.message?.content ?? "";
+  return casesFromModelText(text, input.maxCases);
+}
+
+function casesFromModelText(text: string, maxCases: number): TestCase[] {
   const fenced = /```(?:json)?\s*([\s\S]*?)```/.exec(text);
   const jsonText = fenced?.[1] ?? text;
   const start = jsonText.indexOf("{");
@@ -101,7 +124,7 @@ async function generatePythonCases(input: { fn: PyFunction; settings: AiSettings
     if (!item || !Array.isArray(item.args)) continue;
     const assertion = item.expectThrow ? { kind: "throws" as const } : Object.prototype.hasOwnProperty.call(item, "expected") ? { kind: "equals" as const, expected: item.expected } : { kind: "no-throw" as const };
     cases.push({ args: item.args, assertion, description: item.description?.slice(0, 160) || "generated case", origin: "ai" });
-    if (cases.length >= input.maxCases) break;
+    if (cases.length >= maxCases) break;
   }
   if (cases.length === 0) throw new Error("AI response did not include any usable cases.");
   return cases;

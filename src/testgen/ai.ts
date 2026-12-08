@@ -1,4 +1,6 @@
 import { chatCompletionsUrl, chatModelName } from "../ai/endpoint";
+import { postFreeTask } from "../ai/freeClient";
+import { usesFreeTier, type FreeTierTarget } from "../ai/route";
 import type { ParamInfo, TestAssertion, TestCase } from "../types";
 import { errorMessage } from "../util";
 
@@ -6,6 +8,8 @@ export interface AiSettings {
   baseUrl: string;
   model: string;
   apiKey: string;
+  /** Set when the request should use the free server instead of `apiKey`. */
+  free?: FreeTierTarget;
 }
 
 export interface AiGeneration {
@@ -33,6 +37,23 @@ export async function generateAiCases(input: {
   fetchImpl?: typeof fetch;
 }): Promise<AiGeneration> {
   const fetchImpl = input.fetchImpl ?? fetch;
+  if (usesFreeTier(input.settings) && input.settings.free) {
+    const result = await postFreeTask({
+      serverUrl: input.settings.free.serverUrl,
+      installId: input.settings.free.installId,
+      task: "tests",
+      payload: {
+        language: "javascript",
+        name: input.functionName,
+        signature: signatureOf(input.params),
+        source: input.source,
+        docs: input.jsdoc,
+      },
+      fetchImpl,
+      timeoutMs: 20_000,
+    });
+    return { cases: parseAiCases(result.text, input.maxCases ?? 6) };
+  }
   const url = chatCompletionsUrl(input.settings.baseUrl);
   const response = await fetchImpl(url, {
     method: "POST",
@@ -67,11 +88,14 @@ export async function generateAiCases(input: {
   return { cases: parseAiCases(text, input.maxCases ?? 6, input.settings.apiKey) };
 }
 
-function userPrompt(input: { functionName: string; source: string; params: readonly ParamInfo[]; jsdoc: string }): string {
-  const params = input.params
+function signatureOf(params: readonly ParamInfo[]): string {
+  return params
     .map((param) => `${param.rest ? "..." : ""}${param.name}${param.optional ? "?" : ""}${param.typeText ? `: ${param.typeText}` : ""}`)
     .join(", ");
-  return [`Function ${input.functionName}(${params})`, "", input.jsdoc.trim(), "", input.source.trim()].filter(Boolean).join("\n");
+}
+
+function userPrompt(input: { functionName: string; source: string; params: readonly ParamInfo[]; jsdoc: string }): string {
+  return [`Function ${input.functionName}(${signatureOf(input.params)})`, "", input.jsdoc.trim(), "", input.source.trim()].filter(Boolean).join("\n");
 }
 
 function messageText(payload: unknown): string {

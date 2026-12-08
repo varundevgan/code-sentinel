@@ -1,6 +1,8 @@
 import * as vscode from "vscode";
 import { analyze } from "../analyze/analyze";
-import { AI_SECRET_KEY, readConfig } from "../config";
+import { isFreeTierError } from "../ai/freeClient";
+import { resolveAiSettings } from "../ai/session";
+import { readConfig } from "../config";
 import { isSupportedDocument, virtualFileName } from "../documents";
 import { requestAiFix } from "../fixes/ai";
 import { quickFixesFor, type FixDiagnostic, type SourceEdit } from "../fixes/edits";
@@ -13,8 +15,6 @@ const SOURCE_FIX_ALL = vscode.CodeActionKind.SourceFixAll.append("codeSentinel")
 const AI_LIMIT = 6;
 
 export class SentinelCodeActionProvider implements vscode.CodeActionProvider {
-  constructor(private readonly secrets: vscode.SecretStorage) {}
-
   async provideCodeActions(document: vscode.TextDocument, range: vscode.Range | vscode.Selection, context: vscode.CodeActionContext): Promise<vscode.CodeAction[]> {
     const config = readConfig();
     if (!isSupportedDocument(document)) return [];
@@ -74,14 +74,8 @@ export class SentinelCodeActionProvider implements vscode.CodeActionProvider {
     }
 
     if (wantsQuickFixes(context.only) && config.fixesAi && relevant.length > 0) {
-      let key: string | undefined;
-      try {
-        key = await this.secrets.get(AI_SECRET_KEY);
-      } catch {
-        key = undefined;
-      }
       const diagnostic = relevant[0];
-      if (key && diagnostic) {
+      if (diagnostic) {
         const action = new vscode.CodeAction("Fix with AI", vscode.CodeActionKind.QuickFix);
         action.command = {
           title: "Fix with AI",
@@ -169,7 +163,7 @@ export async function fixAllInFile(uriString?: string): Promise<void> {
   void vscode.window.showInformationMessage(fixAllSummary(resolution.fixed, resolution.manual));
 }
 
-export async function showFileProblems(secrets: vscode.SecretStorage, output: vscode.OutputChannel, uriString?: string): Promise<void> {
+export async function showFileProblems(output: vscode.OutputChannel, uriString?: string): Promise<void> {
   const document = await resolveDocument(uriString);
   if (!document || !isSupportedDocument(document)) {
     void vscode.window.showInformationMessage("Open a JavaScript, TypeScript, or Python file first.");
@@ -186,19 +180,13 @@ export async function showFileProblems(secrets: vscode.SecretStorage, output: vs
       run: () => fixAllInFile(document.uri.toString()),
     });
   }
-  let hasKey = false;
-  if (config.fixesAi) {
-    try {
-      hasKey = Boolean(await secrets.get(AI_SECRET_KEY));
-    } catch {
-      hasKey = false;
-    }
-  }
-  if (config.fixesAi && hasKey && problems.length > 0) {
+  if (config.fixesAi && problems.length > 0) {
     items.push({
       label: "$(sparkle) Fix all with AI…",
       description: "Separate from the automatic fixes. You confirm before anything changes.",
-      run: () => fixAllWithAi(secrets, output, document.uri.toString()),
+      run: async () => {
+        await vscode.commands.executeCommand("codeSentinel.fixAllWithAi", document.uri.toString());
+      },
     });
   }
   for (const diagnostic of problems) {
@@ -235,11 +223,7 @@ export async function fixAllWithAi(secrets: vscode.SecretStorage, output: vscode
     void vscode.window.showInformationMessage("Code Sentinel AI fixes are turned off in settings.");
     return;
   }
-  const apiKey = await secrets.get(AI_SECRET_KEY);
-  if (!apiKey) {
-    void vscode.window.showInformationMessage("Code Sentinel has no AI API key. Run Code Sentinel: Set AI API Key first.");
-    return;
-  }
+  const settings = await resolveAiSettings(secrets);
   const document = await resolveDocument(uriString);
   if (!document) return;
   const problems = sentinelDiagnostics(document);
@@ -258,13 +242,14 @@ export async function fixAllWithAi(secrets: vscode.SecretStorage, output: vscode
         const edit = await requestAiFix({
           source,
           diagnostic: described,
-          settings: { apiKey, baseUrl: config.aiBaseUrl, model: config.aiModel },
+          settings,
         });
         collected.push(edit);
         const before = source.slice(edit.start, edit.end);
         notes.push(`${described.code}: ${JSON.stringify(before)} → ${JSON.stringify(edit.newText)}`);
       } catch (error) {
         notes.push(`${described.code}: skipped (${errorMessage(error)})`);
+        if (isFreeTierError(error)) break;
       }
     }
   });
@@ -306,11 +291,7 @@ export async function applyAiFix(secrets: vscode.SecretStorage, output: vscode.O
     void vscode.window.showInformationMessage("Code Sentinel quick fixes are turned off in settings.");
     return;
   }
-  const apiKey = await secrets.get(AI_SECRET_KEY);
-  if (!apiKey) {
-    void vscode.window.showInformationMessage("Code Sentinel has no AI API key. Run Code Sentinel: Set AI API Key first.");
-    return;
-  }
+  const settings = await resolveAiSettings(secrets);
   let document: vscode.TextDocument;
   try {
     document = await vscode.workspace.openTextDocument(vscode.Uri.parse(uriString));
@@ -318,13 +299,12 @@ export async function applyAiFix(secrets: vscode.SecretStorage, output: vscode.O
     void vscode.window.showErrorMessage(`Code Sentinel could not open the file: ${errorMessage(error)}`);
     return;
   }
-  const config = readConfig();
   output.show(true);
   try {
     const edit = await requestAiFix({
       source: document.getText(),
       diagnostic,
-      settings: { apiKey, baseUrl: config.aiBaseUrl, model: config.aiModel },
+      settings,
     });
     const start = document.positionAt(edit.start);
     const end = document.positionAt(edit.end);
@@ -343,7 +323,7 @@ export async function applyAiFix(secrets: vscode.SecretStorage, output: vscode.O
   } catch (error) {
     const message = errorMessage(error);
     output.appendLine(`AI fix failed: ${message}`);
-    void vscode.window.showErrorMessage(`Code Sentinel could not fix this with AI: ${message}`);
+    if (!isFreeTierError(error)) void vscode.window.showErrorMessage(`Code Sentinel could not fix this with AI: ${message}`);
   }
 }
 

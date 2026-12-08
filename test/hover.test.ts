@@ -18,7 +18,7 @@ describe("hover docs", () => {
     const hover = getHover(source, "sample.js", source.indexOf("classify"));
     assert.ok(hover);
     assert.equal(hover.hintOnly, true);
-    assert.match(hover.markdown, /\/\*\* \*\/` comment, or set an AI API key/);
+    assert.match(hover.markdown, /\/\*\* \*\/` comment, or open the AI explanation/);
     assert.equal(hover.markdown.includes("function classify"), false);
 
     const documented = "/** Keep a count in range. */\nfunction classify(count, label, items, enabled) { return label; }\n";

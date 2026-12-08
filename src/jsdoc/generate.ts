@@ -1,5 +1,7 @@
 import * as ts from "typescript";
 import { chatCompletionsUrl, chatModelName } from "../ai/endpoint";
+import { isFreeTierError, postFreeTask } from "../ai/freeClient";
+import { usesFreeTier } from "../ai/route";
 import { withService } from "../analyze/service";
 import type { AiSettings } from "../testgen/ai";
 import { errorMessage } from "../util";
@@ -200,7 +202,9 @@ export async function describeWithAi(input: {
       for (const [name, description] of parseDocBatch(text, batch.map((target) => target.name), input.settings.apiKey)) {
         found.set(name, description);
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof Error && error.name === "JsdocCancelled") throw error;
+      if (isFreeTierError(error) && (error.status === 429 || error.status === 503)) return found;
       // This batch keeps the template. Other batches can still succeed.
     }
   }
@@ -557,6 +561,23 @@ Return JSON only, with this shape:
 Use the exact function names. Describe only the parameters you are given. Keep every description to one sentence.`;
 
 async function requestBatch(batch: readonly DocTarget[], settings: AiSettings, fetchImpl: typeof fetch): Promise<string> {
+  if (usesFreeTier(settings) && settings.free) {
+    const result = await postFreeTask({
+      serverUrl: settings.free.serverUrl,
+      installId: settings.free.installId,
+      task: "jsdoc",
+      payload: {
+        functions: batch.map((target) => ({
+          name: target.name,
+          params: target.params.map((param) => param.name),
+          source: target.source,
+        })),
+      },
+      fetchImpl,
+      timeoutMs: 20_000,
+    });
+    return result.text;
+  }
   const response = await fetchImpl(chatCompletionsUrl(settings.baseUrl), {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${settings.apiKey}` },

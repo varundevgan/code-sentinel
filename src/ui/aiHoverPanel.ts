@@ -1,14 +1,13 @@
 import * as vscode from "vscode";
 import { modelSettingSource } from "../ai/chat";
-import { AI_SECRET_KEY, readConfig } from "../config";
+import { resolveAiSettings } from "../ai/session";
+import { readConfig } from "../config";
 import { AiHttpError } from "../ai/endpoint";
 import { ExplainCache, explainFunction, PartialExplanationError, type ExplainTarget } from "../hover/explain";
 import { explainDiagnostic, type ProblemExplainRequest } from "../lint/explainError";
 import { WORD_REVEAL_MS, paceStep } from "../hover/pace";
 import { renderAiPanel, type AiPanelStatus } from "../hover/tabs";
 import { errorMessage } from "../util";
-
-const SECRET_TIMEOUT_MS = 2_000;
 
 /** One side panel. New requests replace its contents; the hover is never asked to reopen. */
 export class AiHoverPanel implements vscode.Disposable {
@@ -113,20 +112,14 @@ export class AiHoverPanel implements vscode.Disposable {
       return;
     }
     try {
-      const apiKey = await readApiKey(this.secrets);
+      const settings = await resolveAiSettings(this.secrets);
       if (request !== this.request) return;
-      if (!apiKey) {
-        this.stopPace();
-        this.phase = "idle";
-        this.render(target.name, "no-key");
-        return;
-      }
       this.output?.appendLine(`Generating explanation for ${target.name}...`);
       const config = readConfig();
       const modelScope = modelSettingSource(vscode.workspace.getConfiguration("codeSentinel").inspect("ai.model"));
       const summary = await explainFunction({
         target,
-        settings: { apiKey, baseUrl: config.aiBaseUrl, model: config.aiModel },
+        settings,
         cache: this.cache,
         timeoutMs: config.aiTimeoutMs,
         bypassCache: force,
@@ -166,19 +159,13 @@ export class AiHoverPanel implements vscode.Disposable {
       return;
     }
     try {
-      const apiKey = await readApiKey(this.secrets);
+      const settings = await resolveAiSettings(this.secrets);
       if (request !== this.request) return;
-      if (!apiKey) {
-        this.stopPace();
-        this.phase = "idle";
-        this.render(name, "no-key");
-        return;
-      }
       this.output?.appendLine(`Explaining ${name}...`);
       const config = readConfig();
       const summary = await explainDiagnostic({
         problem,
-        settings: { apiKey, baseUrl: config.aiBaseUrl, model: config.aiModel },
+        settings,
         timeoutMs: config.aiTimeoutMs,
         bypassCache: force,
         log: (line) => this.output?.appendLine(line),
@@ -252,16 +239,3 @@ export class AiHoverPanel implements vscode.Disposable {
   }
 }
 
-async function readApiKey(secrets: Pick<vscode.SecretStorage, "get">): Promise<string | undefined> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<undefined>((resolve) => {
-    timer = setTimeout(() => resolve(undefined), SECRET_TIMEOUT_MS);
-  });
-  const read = Promise.resolve(secrets.get(AI_SECRET_KEY)).then(
-    (value) => value,
-    () => undefined,
-  );
-  const value = await Promise.race([read, deadline]);
-  clearTimeout(timer);
-  return value?.trim() || undefined;
-}
