@@ -9,7 +9,7 @@ import { FileActionsController } from "./ui/fileActions";
 import { HealthModel, StatusBarController } from "./ui/health";
 import { applyAiFix, fixAllInFile, fixAllWithAi, FixAllCodeLensProvider, SentinelCodeActionProvider, showFileProblems } from "./ui/codeActions";
 import { JsdocAutoController } from "./ui/jsdocAuto";
-import { generateJsDoc, JsdocCodeActionProvider, JsdocCodeLensProvider } from "./ui/jsdoc";
+import { addJsDocToAll, generateJsDoc, JsdocCodeActionProvider, JsdocCodeLensProvider } from "./ui/jsdoc";
 import { readAnchor } from "./hover/tabs";
 import { SentinelHoverProvider, TestCodeLensProvider } from "./ui/providers";
 import { FormatController } from "./ui/format";
@@ -114,6 +114,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("codeSentinel.fixAllWithAi", (uri?: string) => fixAllWithAi(context.secrets, output, uri)),
     vscode.commands.registerCommand("codeSentinel.showFileProblems", (uri?: string) => showFileProblems(context.secrets, output, uri)),
     vscode.commands.registerCommand("codeSentinel.generateJsDoc", (uri?: string, insertAt?: number) => generateJsDoc(context.secrets, uri, insertAt)),
+    vscode.commands.registerCommand("codeSentinel.addJsDocToAll", (uri?: string) => addJsDocToAll(context.secrets, uri)),
     vscode.commands.registerCommand("codeSentinel.hover.showAi", (argument: unknown) => {
       const anchor = readAnchor(argument);
       if (!anchor) return;

@@ -7,6 +7,7 @@ It adds these things on top of the editor:
 - **Live diagnostics** for syntax errors, undefined names, unused locals, unreachable code, `==` where `===` was meant, promises that are never awaited, functions that are too long, too branched, or nested too deeply, and a few common security mistakes. JavaScript and TypeScript also go through ESLint. Python also goes through Ruff. Errors are red, warnings are yellow, and the Problems panel lists them under the source **Code Sentinel**.
 - **Formatting** for JavaScript and TypeScript with Prettier, and for Python with Ruff. Format on save stays off until you turn it on.
 - **Docs on hover** for your own JSDoc, common built-ins (with an MDN link), and imports (npm, or Node.js docs for built-in modules). The signature line is left to the editor, so it is not shown twice. When an AI API key is saved, hovering a JavaScript or TypeScript function also adds a plain-English summary. Python hover shows docstrings and docs.python.org links.
+- **JSDoc for every function in the file** from the book icon at the top right of the editor, the right-click menu, or **Code Sentinel: Add JSDoc to All Functions**. Functions that already have a comment are skipped. One undo removes the new comments.
 - **Quick tests** for the function under the cursor. JavaScript and TypeScript cases come from `@example` tags, an optional OpenAI-compatible model, or a small heuristic, and run in a child process. Python cases come from doctest `>>>` lines, the same kind of model, or a heuristic, and run in `python3`.
 
 A status bar item summarizes the active file: error and warning counts, plus the last test result.
@@ -41,7 +42,7 @@ From a checkout of https://github.com/varundevgan/code-sentinel:
 
 ```bash
 npx @vscode/vsce package
-code --install-extension code-sentinel-0.1.0.vsix
+code --install-extension code-sentinel-0.2.0.vsix
 ```
 
 The package includes the ESLint preset dependencies, Prettier, and the Ruff WebAssembly build, so the `.vsix` is larger than the extension script alone. Do not pass `--no-dependencies`, or ESLint, Prettier, and Ruff will be missing from the install.
@@ -194,7 +195,13 @@ Generated comments end with `@generated code-sentinel` and a hash. A handwritten
 
 Each function that still has no comment keeps an **Add JSDoc** CodeLens and lightbulb item. **Code Sentinel: Generate JSDoc for all functions** is still in the command palette and the Source Action menu. There is no top-of-file CodeLens for it.
 
-`codeSentinel.jsdoc.mode` is `auto` by default. `manual` keeps the lightbulb and the command, and does not write on idle. `off` turns JSDoc generation off. `examples/auto-jsdoc.js` has one handwritten function, which should stay untouched, and one function with no comment.
+**Code Sentinel: Add JSDoc to All Functions** writes a comment for every function in the open file that does not already have one. The book icon sits in the editor title bar, at the top right, for JavaScript, TypeScript, JSX, TSX, and Python files. The same command is in the Command Palette and the editor right-click menu. It covers function declarations, arrow functions and function expressions assigned to a variable, class methods, constructors, and exported functions, including `export default`. Callbacks such as `items.map(x => x)` are left alone. A JSDoc block or Python docstring that is already there is not replaced. Every insert is applied as one edit, so a single undo removes them together, and the comment uses the function's indentation.
+
+A progress notification runs while the model writes comments, and also for a template pass when the file has more than six undocumented functions. The notification can be cancelled while the model is working, and then the file is left unchanged. When it finishes, a message reports the result, for example `Added JSDoc to 7 functions, skipped 3 that already had docs.`
+
+With an API key, descriptions come from the same OpenAI-compatible model as the rest of Code Sentinel. Without a key, each comment is a template: a sentence from the name (`classify` becomes `Classify.`), `@param` for each parameter with the name and a type when one can be read from a TypeScript annotation or from how the parameter is used, and `@returns`. `@async` and `@throws` are added when they apply. Python functions in the same command get a docstring instead. If the model response for a function cannot be used, that function keeps the template and the summary says so.
+
+`codeSentinel.jsdoc.mode` is `auto` by default. `manual` keeps the lightbulb, the per-function command, and **Add JSDoc to All Functions**, and does not write on idle. `off` turns JSDoc generation off and hides the title-bar button. `examples/needs-jsdoc.js` is the short file for the whole-file command: `already` has a comment and stays untouched. `examples/auto-jsdoc.js` has one handwritten function, which should stay untouched, and one function with no comment.
 
 The Fix all CodeLens on the first line still scrolls away. `codeSentinel.actions.topCodeLens` hides that lens. The title bar button and the **N fixable** status item stay. `codeSentinel.actions.titleButtons` and `codeSentinel.actions.statusItems` turn those off. The title button only appears for JavaScript, TypeScript, and Python files, and only when the file has Code Sentinel problems.
 
@@ -304,7 +311,7 @@ test("inside the range", () => {
 | `codeSentinel.fixes.enabled` | `true` | Quick fixes for `===`, `await`, unused names, and unreachable code. |
 | `codeSentinel.fixes.ai` | `true` | **Fix with AI** when an API key is saved. The edit can be undone. |
 | `codeSentinel.fixes.fixAll` | `true` | **Fix all** for safe Code Sentinel, ESLint, and Ruff fixes in the current file. |
-| `codeSentinel.jsdoc.mode` | `auto` | `auto` writes JSDoc after idle time. `manual` keeps Add JSDoc only. `off` disables it. |
+| `codeSentinel.jsdoc.mode` | `auto` | `auto` writes JSDoc after idle time. `manual` keeps Add JSDoc and Add JSDoc to All Functions. `off` disables both, including the title-bar button. |
 | `codeSentinel.jsdoc.autoDelayMs` | `5000` | How long a function must stay unchanged before automatic JSDoc runs. |
 | `codeSentinel.actions.titleButtons` | `true` | Title bar button for Fix all, only when the file has problems. |
 | `codeSentinel.actions.statusItems` | `true` | Status bar count, **N fixable**, hidden at zero. |
