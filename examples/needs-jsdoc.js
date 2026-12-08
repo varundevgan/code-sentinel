@@ -1,5 +1,7 @@
-// Open this file and click "Generate JSDoc for N functions" on the first line.
-// `already` is skipped because it has a comment. The others are filled in.
+// Open this file and run "Code Sentinel: Add JSDoc to All Functions"
+// from the book icon at the top right, the right-click menu, or the Command Palette.
+// `already` is skipped because it has a comment. The others are filled in together.
+// One undo removes every new comment.
 
 /**
  * Already documented.

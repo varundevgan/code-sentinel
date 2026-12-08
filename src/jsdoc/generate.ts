@@ -128,6 +128,61 @@ export function applyInserts(source: string, inserts: readonly { at: number; tex
   return text;
 }
 
+export interface FileDocPlan {
+  /** Functions that still need a comment, in source order. */
+  targets: DocTarget[];
+  /** Functions that already have a JSDoc block or a Python docstring. */
+  skipped: number;
+  kind: "javascript" | "python";
+}
+
+/** Undocumented functions in a file, plus how many already had a comment. */
+export function planFileDocs(source: string, fileName: string): FileDocPlan {
+  const tracked = findTrackedDocTargets(source, fileName);
+  const targets = tracked.filter((target) => !target.comment);
+  return {
+    targets,
+    skipped: tracked.length - targets.length,
+    kind: fileName.endsWith(".py") ? "python" : "javascript",
+  };
+}
+
+export function fileDocSummary(added: number, skipped: number, kind: "javascript" | "python"): string {
+  const noun = kind === "python" ? (added === 1 ? "docstring" : "docstrings") : "JSDoc";
+  const functions = `${added} function${added === 1 ? "" : "s"}`;
+  return `Added ${noun} to ${functions}, skipped ${skipped} that already had docs.`;
+}
+
+export function fileDocResultMessage(input: {
+  added: number;
+  skipped: number;
+  kind: "javascript" | "python";
+  fromAi?: number;
+  hadKey?: boolean;
+}): string {
+  if (input.added === 0 && input.skipped === 0) return "No functions found in this file.";
+  if (input.added === 0) {
+    const noun = input.kind === "python" ? "docstring" : "JSDoc comment";
+    return `Every function in this file already has a ${noun}.`;
+  }
+  const summary = fileDocSummary(input.added, input.skipped, input.kind);
+  const templates = input.added - (input.fromAi ?? 0);
+  if (input.hadKey && templates > 0) {
+    return `${summary} ${templates} used a template because the AI response was not usable.`;
+  }
+  return summary;
+}
+
+/** AI calls always report progress. A template pass reports it once the file has more than one batch. */
+export function shouldShowDocProgress(count: number, usingAi: boolean): boolean {
+  return count > 0 && (usingAi || count > BATCH);
+}
+
+export function docProgressMessage(index: number, total: number, kind: "javascript" | "python"): string {
+  const noun = kind === "python" ? "docstrings" : "JSDoc";
+  return `Writing ${noun} (${index} of ${total})`;
+}
+
 export async function describeWithAi(input: {
   targets: readonly DocTarget[];
   settings: AiSettings;
@@ -419,14 +474,25 @@ function isDocumentable(node: ts.Node): node is ts.SignatureDeclaration & { body
 }
 
 function commentOwner(node: ts.Node): ts.Node {
-  if ((ts.isFunctionExpression(node) || ts.isArrowFunction(node)) && ts.isVariableDeclaration(node.parent) && node.parent.initializer === node) {
-    const list = node.parent.parent;
+  if (!(ts.isFunctionExpression(node) || ts.isArrowFunction(node))) return node;
+  const parent = node.parent;
+  if (ts.isVariableDeclaration(parent) && parent.initializer === node) {
+    const list = parent.parent;
     if (ts.isVariableDeclarationList(list) && ts.isVariableStatement(list.parent)) return list.parent;
   }
+  // The comment belongs above the export or the property, not in the middle of the line.
+  if (ts.isPropertyAssignment(parent) && parent.initializer === node) return parent;
+  if (ts.isExportAssignment(parent)) return parent;
   return node;
 }
 
 function functionName(sourceFile: ts.SourceFile, node: ts.Node): string {
+  if ((ts.isFunctionExpression(node) || ts.isArrowFunction(node)) && ts.isVariableDeclaration(node.parent) && ts.isIdentifier(node.parent.name)) {
+    return node.parent.name.text;
+  }
+  if ((ts.isFunctionExpression(node) || ts.isArrowFunction(node)) && ts.isPropertyAssignment(node.parent)) {
+    return node.parent.name.getText(sourceFile);
+  }
   if (ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node)) return node.name?.text ?? "default";
   if (ts.isConstructorDeclaration(node)) {
     const parent = node.parent;
@@ -436,12 +502,6 @@ function functionName(sourceFile: ts.SourceFile, node: ts.Node): string {
     const method = node.name.getText(sourceFile);
     const parent = node.parent;
     return ts.isClassLike(parent) && parent.name ? `${parent.name.text}.${method}` : method;
-  }
-  if ((ts.isFunctionExpression(node) || ts.isArrowFunction(node)) && ts.isVariableDeclaration(node.parent) && ts.isIdentifier(node.parent.name)) {
-    return node.parent.name.text;
-  }
-  if ((ts.isFunctionExpression(node) || ts.isArrowFunction(node)) && ts.isPropertyAssignment(node.parent)) {
-    return node.parent.name.getText(sourceFile);
   }
   return "default";
 }

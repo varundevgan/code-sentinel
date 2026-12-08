@@ -2,7 +2,7 @@
   "name": "code-sentinel",
   "displayName": "Code Sentinel",
   "description": "Live JavaScript, TypeScript, and Python checks, with ESLint, Ruff, Prettier formatting, docs on hover, and quick sandboxed tests.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "varundevgan",
   "license": "MIT",
   "repository": {
@@ -57,6 +57,7 @@
     "onCommand:codeSentinel.fixAllWithAi",
     "onCommand:codeSentinel.showFileProblems",
     "onCommand:codeSentinel.generateJsDoc",
+    "onCommand:codeSentinel.addJsDocToAll",
     "onCommand:codeSentinel.testAiConnection",
     "onCommand:codeSentinel.explainError",
     "onCommand:codeSentinel.formatDocument"
@@ -134,6 +135,12 @@
         "icon": "$(book)"
       },
       {
+        "command": "codeSentinel.addJsDocToAll",
+        "title": "Add JSDoc to All Functions",
+        "category": "Code Sentinel",
+        "icon": "$(book)"
+      },
+      {
         "command": "codeSentinel.hover.showAi",
         "title": "Open the AI explanation",
         "category": "Code Sentinel"
@@ -175,6 +182,11 @@
           "command": "codeSentinel.formatDocument",
           "when": "config.codeSentinel.format.enabled && (resourceLangId == javascript || resourceLangId == typescript || resourceLangId == javascriptreact || resourceLangId == typescriptreact || resourceLangId == python)",
           "group": "navigation@2"
+        },
+        {
+          "command": "codeSentinel.addJsDocToAll",
+          "when": "config.codeSentinel.jsdoc.mode != 'off' && (resourceLangId == javascript || resourceLangId == typescript || resourceLangId == javascriptreact || resourceLangId == typescriptreact || resourceLangId == python)",
+          "group": "navigation@3"
         }
       ],
       "editor/context": [
@@ -187,6 +199,11 @@
           "command": "codeSentinel.generateAndRunTests",
           "when": "editorLangId == javascript || editorLangId == typescript || editorLangId == javascriptreact || editorLangId == typescriptreact",
           "group": "codeSentinel@1"
+        },
+        {
+          "command": "codeSentinel.addJsDocToAll",
+          "when": "config.codeSentinel.jsdoc.mode != 'off' && (editorLangId == javascript || editorLangId == typescript || editorLangId == javascriptreact || editorLangId == typescriptreact || editorLangId == python)",
+          "group": "codeSentinel@2"
         }
       ]
     },
@@ -299,7 +316,7 @@
             "off"
           ],
           "default": "auto",
-          "description": "auto writes a JSDoc after you leave a function unchanged. manual keeps Add JSDoc on the lightbulb only. off turns JSDoc generation off. Handwritten comments are never replaced."
+          "description": "auto writes a JSDoc after you leave a function unchanged. manual keeps Add JSDoc on the lightbulb and Add JSDoc to All Functions in the editor title bar. off turns JSDoc generation off, including that button. Handwritten comments are never replaced."
         },
         "codeSentinel.jsdoc.autoDelayMs": {
           "type": "number",

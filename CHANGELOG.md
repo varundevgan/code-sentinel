@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0
+
+- **Code Sentinel: Add JSDoc to All Functions** writes a JSDoc comment for every undocumented function in the open file. The book icon is in the editor title bar for JavaScript, TypeScript, JSX, and TSX, and the command is in the Command Palette and the editor right-click menu. Python files get docstrings from the same command. Function declarations, arrow functions, function expressions, class methods, constructors, and exported functions are covered. Functions that already have a comment are skipped. All inserts are one edit, so one undo removes them. With an API key, descriptions come from the model and a progress notification reports each batch. Without a key, the comment is a template with `@param`, inferred types, and `@returns`. A summary reports how many were added and how many were skipped.
+
 ## 0.1.0
 
 - Live single-file JavaScript and TypeScript diagnostics, including loose equality and floating promises.
