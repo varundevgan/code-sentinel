@@ -3,7 +3,7 @@
   "displayName": "Code Sentinel",
   "description": "Live JavaScript, TypeScript, and Python checks, with ESLint, Ruff, Prettier formatting, docs on hover, and quick sandboxed tests.",
   "version": "0.1.0",
-  "publisher": "codesentinel",
+  "publisher": "varundevgan",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -457,7 +457,7 @@
     "watch": "node esbuild.js --watch",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node esbuild.js && tsx --test test/*.test.ts",
-    "package": "npm run compile && vsce package --allow-missing-repository"
+    "package": "npm run compile && vsce package"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

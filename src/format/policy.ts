@@ -1,5 +1,5 @@
 /** publisher.name from package.json. User settings that name another formatter win over this. */
-export const EXTENSION_ID = "codesentinel.code-sentinel";
+export const EXTENSION_ID = "varundevgan.code-sentinel";
 
 const FORMAT_LANGUAGES = new Set(["javascript", "typescript", "javascriptreact", "typescriptreact", "python"]);
 
