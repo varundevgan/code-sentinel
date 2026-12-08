@@ -5,3 +5,4 @@ dist-types/
 *.tsbuildinfo
 .DS_Store
 *.log
+.env*

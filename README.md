@@ -40,13 +40,13 @@ You should see:
 From a checkout of https://github.com/varundevgan/code-sentinel:
 
 ```bash
-npx @vscode/vsce package --allow-missing-repository
+npx @vscode/vsce package
 code --install-extension code-sentinel-0.1.0.vsix
 ```
 
 The package includes the ESLint preset dependencies, Prettier, and the Ruff WebAssembly build, so the `.vsix` is larger than the extension script alone. Do not pass `--no-dependencies`, or ESLint, Prettier, and Ruff will be missing from the install.
 
-Then open any `.js`, `.jsx`, `.ts`, or `.tsx` file. The publisher name `codesentinel` in `package.json` is a placeholder for a real Marketplace publisher.
+Then open any `.js`, `.jsx`, `.ts`, or `.tsx` file. The extension id is `varundevgan.code-sentinel`. After it is published, `code --install-extension varundevgan.code-sentinel` installs that release.
 
 ## Screenshots
 
@@ -129,7 +129,7 @@ With no Prettier config, Prettier's own defaults apply: print width 80, two-spac
 
 Python is not formatted with Prettier. Prettier has no official Python parser, and the community plugins are not accurate enough to ship. Python files are formatted with Ruff's formatter, through the same WebAssembly build that lints them. A project `ruff.toml`, `.ruff.toml`, or `[tool.ruff]` table is used, including format options and line length. With no Ruff config, the built-in settings apply: line length 100, spaces, and double quotes.
 
-**Code Sentinel: Format Document** formats the open file with Prettier or Ruff. It does that even when another extension is the default formatter. The command is in the Command Palette, the editor right-click menu, and the editor title bar. **Shift+Alt+F** is VS Code's Format Document. It uses `editor.defaultFormatter`. Until that is set to `codesentinel.code-sentinel`, VS Code may show a formatter picker or run the built-in JavaScript formatter, and the file does not change. After you set the default formatter, Shift+Alt+F and `editor.formatOnSave` use Code Sentinel too.
+**Code Sentinel: Format Document** formats the open file with Prettier or Ruff. It does that even when another extension is the default formatter. The command is in the Command Palette, the editor right-click menu, and the editor title bar. **Shift+Alt+F** is VS Code's Format Document. It uses `editor.defaultFormatter`. Until that is set to `varundevgan.code-sentinel`, VS Code may show a formatter picker or run the built-in JavaScript formatter, and the file does not change. After you set the default formatter, Shift+Alt+F and `editor.formatOnSave` use Code Sentinel too.
 
 `codeSentinel.format.enabled` turns formatting off. The command then tells you it is off. `codeSentinel.format.onSave` formats when the file is saved. It is off by default. It stays off while another extension is the default formatter for that language, and the first save in that situation says so. When `editor.formatOnSave` is on and Code Sentinel is already the default formatter, VS Code calls Code Sentinel and the extra save hook does not format a second time. When `editor.formatOnSave` is on but no default formatter is chosen, the Code Sentinel save setting still formats the file.
 
@@ -403,4 +403,4 @@ Hover shows the signature and docstring of a function you defined, and a short d
 - Hover can explain a JavaScript or TypeScript function in plain English when an API key is saved, and falls back to JSDoc without one.
 - Python diagnostics, hover, and quick tests are included, and Ruff lints the same files. Other languages can follow the same shape. The Python runner is a `python3` process with a timeout, not a filesystem sandbox.
 - Project-aware TypeScript: respect `tsconfig.json` and the packages already installed in the workspace.
-- Publish to the Marketplace under a real publisher id, with the screenshots above.
+- Publish 0.1.0 to the VS Code Marketplace and Open VSX. The publisher id is `varundevgan`.
