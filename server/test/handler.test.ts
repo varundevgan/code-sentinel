@@ -42,7 +42,7 @@ describe("free server handler", () => {
     assert.equal(body.resetAt, "2026-12-09T00:00:00.000Z");
     assert.equal(response.headers.get("x-ratelimit-remaining"), "19");
     const sent = JSON.parse(harness.bodies[0] ?? "{}") as { model: string; messages: Array<{ role: string; content: string }>; max_tokens: number };
-    assert.equal(sent.model, "gemini-2.5-flash-lite");
+    assert.equal(sent.model, "gemini-3.5-flash-lite");
     assert.equal(sent.messages[0]?.role, "system");
     assert.match(sent.messages[0]?.content ?? "", /Return JSON only/);
     assert.match(sent.messages[1]?.content ?? "", /function add/);
@@ -155,7 +155,7 @@ function fakeHarness(fetchImpl: (body: string) => Response): { deps: HandlerDeps
   const redis = memoryRedis();
   const env: ServerEnv = {
     geminiApiKey: "test-key",
-    geminiModel: "gemini-2.5-flash-lite",
+    geminiModel: "gemini-3.5-flash-lite",
     geminiBaseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
     redisUrl: "https://redis.example",
     redisToken: "token",

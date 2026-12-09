@@ -13,15 +13,18 @@ export interface ServerEnv {
 
 export type EnvResult = ServerEnv | { error: string };
 
+/** Cheap current lite model. `gemini-2.5-flash-lite` returns 404 for new API keys. */
+export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+
 export function readEnv(source: NodeJS.ProcessEnv): EnvResult {
   const geminiApiKey = source.GEMINI_API_KEY?.trim() ?? "";
-  const redisUrl = source.UPSTASH_REDIS_REST_URL?.trim() ?? "";
-  const redisToken = source.UPSTASH_REDIS_REST_TOKEN?.trim() ?? "";
+  const redisUrl = firstNonEmpty(source.UPSTASH_REDIS_REST_URL, source.KV_REST_API_URL);
+  const redisToken = firstNonEmpty(source.UPSTASH_REDIS_REST_TOKEN, source.KV_REST_API_TOKEN);
   if (!geminiApiKey) return { error: "GEMINI_API_KEY is not set." };
   if (!redisUrl || !redisToken) return { error: "Upstash Redis is not configured." };
   return {
     geminiApiKey,
-    geminiModel: source.GEMINI_MODEL?.trim() || "gemini-2.5-flash-lite",
+    geminiModel: source.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL,
     geminiBaseUrl: (source.GEMINI_BASE_URL?.trim() || "https://generativelanguage.googleapis.com/v1beta/openai").replace(/\/+$/, ""),
     redisUrl: redisUrl.replace(/\/+$/, ""),
     redisToken,
@@ -34,6 +37,14 @@ export function readEnv(source: NodeJS.ProcessEnv): EnvResult {
     maxInputChars: positiveInt(source.MAX_INPUT_CHARS, 12_000, 100_000),
     maxOutputTokens: positiveInt(source.MAX_OUTPUT_TOKENS, 1200, 8192),
   };
+}
+
+function firstNonEmpty(...values: Array<string | undefined>): string {
+  for (const value of values) {
+    const trimmed = value?.trim();
+    if (trimmed) return trimmed;
+  }
+  return "";
 }
 
 function positiveInt(value: string | undefined, fallback: number, max: number): number {
