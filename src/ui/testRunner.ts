@@ -1,6 +1,8 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { AI_SECRET_KEY, readConfig } from "../config";
+import { aiConfigured } from "../ai/route";
+import { resolveAiSettings } from "../ai/session";
+import { readConfig } from "../config";
 import { isSupportedDocument, virtualFileName } from "../documents";
 import { formatRunReport, summaryLabel } from "../runner/format";
 import { executeCases } from "../runner/run";
@@ -138,12 +140,12 @@ export class TestRunner implements vscode.Disposable {
     this.output.show(true);
     try {
       const config = readConfig();
-      const apiKey = await this.context.secrets.get(AI_SECRET_KEY);
+      const settings = await resolveAiSettings(this.context.secrets);
       const plan = await buildTestPlan({
         target,
         fileNotes: prepared.notes,
         maxCases: config.maxCases,
-        ai: apiKey ? { apiKey, baseUrl: config.aiBaseUrl, model: config.aiModel } : null,
+        ai: aiConfigured(settings) ? settings : null,
       });
       const report = await executeCases({
         code: prepared.bundle,
@@ -185,11 +187,11 @@ export class TestRunner implements vscode.Disposable {
     this.health.setBusy(fn.name);
     this.output.show(true);
     try {
-      const apiKey = await this.context.secrets.get(AI_SECRET_KEY);
+      const settings = await resolveAiSettings(this.context.secrets);
       const plan = await buildPythonPlan({
         fn,
         maxCases: config.maxCases,
-        ai: apiKey ? { apiKey, baseUrl: config.aiBaseUrl, model: config.aiModel } : null,
+        ai: aiConfigured(settings) ? settings : null,
       });
       const report = await executePython({
         code: document.getText(),

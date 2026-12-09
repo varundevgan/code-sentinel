@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { lintPreset, type LintPreset } from "./lint/presets";
 import { testFramework } from "./testgen/save";
+import { DEFAULT_FREE_SERVER_URL } from "./ai/route";
 import { asBoolean, asNonEmptyString, clampNumber } from "./util";
 
 export interface SentinelConfig {
@@ -39,6 +40,7 @@ export interface SentinelConfig {
   aiBaseUrl: string;
   aiModel: string;
   aiTimeoutMs: number;
+  aiFreeServerUrl: string;
   pythonEnabled: boolean;
   pythonHover: boolean;
   pythonTesting: boolean;
@@ -86,6 +88,7 @@ export function readConfig(): SentinelConfig {
     aiBaseUrl: asNonEmptyString(config.get("ai.baseUrl"), "https://api.openai.com/v1"),
     aiModel: asNonEmptyString(config.get("ai.model"), "gpt-4o-mini"),
     aiTimeoutMs: clampNumber(config.get("ai.timeoutMs"), 30_000, 1_000, 180_000),
+    aiFreeServerUrl: asNonEmptyString(config.get("ai.freeServerUrl"), DEFAULT_FREE_SERVER_URL),
     pythonEnabled: asBoolean(config.get("python.enabled"), true),
     pythonHover: asBoolean(config.get("python.hover"), true),
     pythonTesting: asBoolean(config.get("python.testing"), true),

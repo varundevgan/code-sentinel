@@ -250,7 +250,7 @@
         "codeSentinel.explain.enabled": {
           "type": "boolean",
           "default": true,
-          "description": "Show Explain this error on the lightbulb of a Code Sentinel underline. The request uses the saved AI API key and is not written to settings.json."
+          "description": "Show Explain this error on the lightbulb of a Code Sentinel underline. Uses your API key when one is saved, otherwise the free tier. The key is not written to settings.json."
         },
         "codeSentinel.format.enabled": {
           "type": "boolean",
@@ -301,7 +301,7 @@
         "codeSentinel.fixes.ai": {
           "type": "boolean",
           "default": true,
-          "description": "Offer Fix with AI on a Code Sentinel diagnostic when an API key is saved. The change is a normal edit and can be undone."
+          "description": "Offer Fix with AI on a Code Sentinel diagnostic. Uses your API key when one is saved, otherwise the free tier. The change is a normal edit and can be undone."
         },
         "codeSentinel.fixes.fixAll": {
           "type": "boolean",
@@ -401,7 +401,12 @@
         "codeSentinel.ai.baseUrl": {
           "type": "string",
           "default": "https://api.openai.com/v1",
-          "markdownDescription": "OpenAI-compatible API base URL used to generate test cases. The API key is **not** stored in settings; run **Code Sentinel: Set AI API Key**."
+          "markdownDescription": "OpenAI-compatible API base URL used when an API key is saved. The key is **not** stored in settings; run **Code Sentinel: Set AI API Key**. With no key, requests go to `codeSentinel.ai.freeServerUrl` instead."
+        },
+        "codeSentinel.ai.freeServerUrl": {
+          "type": "string",
+          "default": "https://code-sentinel-api.vercel.app",
+          "markdownDescription": "Free AI server used when no API key is saved. The extension calls `{url}/api/complete`. A saved key ignores this and calls `codeSentinel.ai.baseUrl` directly."
         },
         "codeSentinel.ai.model": {
           "type": "string",
@@ -473,7 +478,7 @@
     "compile": "node esbuild.js && tsc --noEmit -p tsconfig.json",
     "watch": "node esbuild.js --watch",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "node esbuild.js && tsx --test test/*.test.ts",
+    "test": "node esbuild.js && tsx --test test/*.test.ts server/test/*.test.ts",
     "package": "npm run compile && vsce package"
   },
   "devDependencies": {

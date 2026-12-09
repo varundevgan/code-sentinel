@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import * as ts from "typescript";
 import { postChat } from "../ai/chat";
 import { AiHttpError, chatCompletionsUrl, chatModelName, isGeminiTarget, userMessageForAiFailure } from "../ai/endpoint";
+import { postFreeTask } from "../ai/freeClient";
+import { usesFreeTier } from "../ai/route";
 import { readCompletion, streamingDisplay, streamUnsupported } from "../ai/stream";
 import { collectPythonFunctions } from "../python/scan";
 import type { AiSettings } from "../testgen/ai";
@@ -128,6 +130,26 @@ export async function explainFunction(input: {
   if (cached) return cached;
   if (input.signal?.aborted) throw new Error("Hover was cancelled.");
   const timeoutMs = input.timeoutMs ?? EXPLAIN_TIMEOUT_MS;
+  if (usesFreeTier(input.settings) && input.settings.free) {
+    try {
+      const result = await postFreeTask({
+        serverUrl: input.settings.free.serverUrl,
+        installId: input.settings.free.installId,
+        task: "explain-function",
+        payload: { name: input.target.name, body: input.target.body, hasBody: input.target.hasBody },
+        fetchImpl: input.fetchImpl,
+        signal: input.signal,
+        timeoutMs,
+        log: input.log,
+      });
+      const summary = parseExplanation(result.text);
+      input.cache.set(input.target.body, summary);
+      return summary;
+    } catch (error) {
+      if (input.signal?.aborted || isHoverCancellation(error)) throw new Error("Hover was cancelled.");
+      throw error;
+    }
+  }
   const summary = await requestExplanation(
     input.target,
     input.settings,

@@ -13,7 +13,7 @@ export interface HoverInfo {
 }
 
 /** Shown when a user function has no JSDoc and no AI summary. The signature is left to VS Code. */
-export const SIGNATURE_HINT = "Add a `/** */` comment, or set an AI API key, for a plain-English explanation.";
+export const SIGNATURE_HINT = "Add a `/** */` comment, or open the AI explanation, for a plain-English summary.";
 
 export function getHover(source: string, fileName: string, offset: number, options: ServiceOptions = {}): HoverInfo | undefined {
   if (source.length > MAX_SOURCE_CHARS || offset < 0 || offset > source.length) return undefined;

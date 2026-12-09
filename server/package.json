@@ -1,0 +1,9 @@
+{
+  "name": "code-sentinel-api",
+  "private": true,
+  "version": "0.2.0",
+  "description": "Free-tier AI proxy for the Code Sentinel extension. Holds the operator's Gemini key.",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  }
+}

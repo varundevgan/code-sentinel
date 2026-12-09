@@ -5,6 +5,7 @@
 **/.env*
 src/**
 test/**
+server/**
 scripts/**
 examples/**
 **/*.map

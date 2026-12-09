@@ -1,5 +1,6 @@
 import type { FunctionTarget, TestCase } from "../types";
 import { errorMessage } from "../util";
+import { aiConfigured, aiSourceLabel } from "../ai/route";
 import { generateAiCases, type AiSettings } from "./ai";
 import { generateHeuristicCases } from "./heuristic";
 import { encode } from "../runner/codec";
@@ -25,7 +26,7 @@ export async function buildTestPlan(input: {
   }));
 
   let generated: TestCase[] = [];
-  if (input.ai?.apiKey) {
+  if (aiConfigured(input.ai)) {
     try {
       const ai = await generateAiCases({
         functionName: input.target.name,
@@ -37,7 +38,7 @@ export async function buildTestPlan(input: {
         fetchImpl: input.fetchImpl,
       });
       generated = ai.cases;
-      notes.push(`Generated ${generated.length} case${generated.length === 1 ? "" : "s"} with ${input.ai.model}.`);
+      notes.push(`Generated ${generated.length} case${generated.length === 1 ? "" : "s"} with ${aiSourceLabel(input.ai)}.`);
     } catch (error) {
       notes.push(`AI generation failed (${errorMessage(error)}). Fell back to heuristic cases.`);
       generated = generateHeuristicCases(input.target.params, input.maxCases);

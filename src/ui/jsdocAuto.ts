@@ -1,5 +1,8 @@
 import * as vscode from "vscode";
-import { AI_SECRET_KEY, readConfig } from "../config";
+import { isFreeTierError } from "../ai/freeClient";
+import { aiConfigured } from "../ai/route";
+import { resolveAiSettings } from "../ai/session";
+import { readConfig } from "../config";
 import { isSupportedDocument, virtualFileName } from "../documents";
 import { candidatesFrom, commentFor, decideAutoDoc, noteWatch, proseFromComment, type AutoCandidate, type Watch } from "../jsdoc/auto";
 import { describeWithAi, findTrackedDocTargets, type DocDescription } from "../jsdoc/generate";
@@ -124,19 +127,19 @@ export class JsdocAutoController implements vscode.Disposable {
     if (due.action === "update" && due.keepProse) return previous;
     const cached = this.cache.get(due.candidate.bodyHash);
     if (cached) return cached;
-    const config = readConfig();
-    let apiKey: string | undefined;
-    try {
-      apiKey = await this.secrets.get(AI_SECRET_KEY);
-    } catch {
-      apiKey = undefined;
-    }
-    if (!apiKey) return previous;
+    const settings = await resolveAiSettings(this.secrets);
+    if (!aiConfigured(settings)) return previous;
     this.output.appendLine(`Writing JSDoc for ${due.candidate.target.name}...`);
-    const described = await describeWithAi({
-      targets: [due.candidate.target],
-      settings: { apiKey, baseUrl: config.aiBaseUrl, model: config.aiModel },
-    });
+    let described: Map<string, DocDescription>;
+    try {
+      described = await describeWithAi({
+        targets: [due.candidate.target],
+        settings,
+      });
+    } catch (error) {
+      if (!isFreeTierError(error)) this.output.appendLine(`JSDoc AI failed: ${error instanceof Error ? error.message : "unknown error"}`);
+      return previous;
+    }
     const found = described.get(due.candidate.target.name);
     if (found) {
       this.cache.set(due.candidate.bodyHash, found);
