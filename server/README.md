@@ -7,7 +7,7 @@ The extension sends a task (`explain-function`, `explain-error`, `fix`, `tests`,
 ## Deploy
 
 1. Create a Vercel project from this repository. Set the **Root Directory** to `server`. Framework preset: Other. Do not deploy the extension package as this project.
-2. In the Vercel project, open **Storage** (or **Integrations**) and add **Upstash Redis** from the Marketplace. That writes `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` into the project.
+2. In the Vercel project, open **Storage** (or **Integrations**) and add **Upstash Redis** from the Marketplace. That integration writes `KV_REST_API_URL` and `KV_REST_API_TOKEN` (plus `KV_URL`, `REDIS_URL`, and `KV_REST_API_READ_ONLY_TOKEN`). The server reads `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` when those are set, and otherwise uses the `KV_REST_API_*` pair. You do not need to copy them to the Upstash names.
 3. Add `GEMINI_API_KEY`. Create the key at https://aistudio.google.com/apikey. Do not put the key in a file that gets committed.
 4. Optional: set the caps and the model. Defaults are in `.env.example`.
 5. Deploy. The function is `POST /api/complete`. `GET /api/complete` returns `{ "ok": true }` and does not call Gemini.
@@ -18,10 +18,12 @@ The extension sends a task (`explain-function`, `explain-error`, `fix`, `tests`,
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
 | `GEMINI_API_KEY` | yes | | Gemini API key. Server only. |
-| `GEMINI_MODEL` | no | `gemini-2.5-flash-lite` | Fast, cheap model. Set `gemini-3.5-flash-lite` for the newer lite model. |
+| `GEMINI_MODEL` | no | `gemini-3.5-flash-lite` | Fast Gemini model. `gemini-2.5-flash-lite` is not available to new keys. |
 | `GEMINI_BASE_URL` | no | `https://generativelanguage.googleapis.com/v1beta/openai` | OpenAI-compatible Gemini base. `/chat/completions` is appended. |
-| `UPSTASH_REDIS_REST_URL` | yes | | From the Upstash Marketplace integration. |
-| `UPSTASH_REDIS_REST_TOKEN` | yes | | From the Upstash Marketplace integration. |
+| `UPSTASH_REDIS_REST_URL` | one Redis URL | | Preferred Redis REST URL. |
+| `KV_REST_API_URL` | one Redis URL | | Used when `UPSTASH_REDIS_REST_URL` is empty. This is the name the Vercel Marketplace integration sets. |
+| `UPSTASH_REDIS_REST_TOKEN` | one Redis token | | Preferred Redis REST token. |
+| `KV_REST_API_TOKEN` | one Redis token | | Used when `UPSTASH_REDIS_REST_TOKEN` is empty. This is the name the Vercel Marketplace integration sets. |
 | `INSTALL_DAILY_LIMIT` | no | `20` | Requests per anonymous install per UTC day. |
 | `GLOBAL_DAILY_LIMIT` | no | `1000` | Requests across every install per UTC day. |
 | `IP_RATE_LIMIT` | no | `10` | Requests per IP per window. |
