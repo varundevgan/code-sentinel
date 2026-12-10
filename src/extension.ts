@@ -25,33 +25,39 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   let tests: TestRunner | undefined;
   let hoverProvider: SentinelHoverProvider | undefined;
   let formatting: FormatController | undefined;
+  let aiReady: true | undefined;
 
   subscriptions.push(output);
   subscriptions.push(
-    vscode.commands.registerCommand("codeSentinel.generateAndRunTests", () => tests?.runAtCursor()),
-    vscode.commands.registerCommand("codeSentinel.runTestsAt", (uri: string, start: number) => tests?.runAt(uri, start)),
-    vscode.commands.registerCommand("codeSentinel.saveTests", (uri?: string, start?: number) => tests?.saveTests(uri, start)),
-    vscode.commands.registerCommand("codeSentinel.analyzeFile", () => {
+    vscode.commands.registerCommand("codeSentinel.generateAndRunTests", () => withFeature("quick tests", tests, (runner) => runner.runAtCursor())),
+    vscode.commands.registerCommand("codeSentinel.runTestsAt", (uri: string, start: number) => withFeature("quick tests", tests, (runner) => runner.runAt(uri, start))),
+    vscode.commands.registerCommand("codeSentinel.saveTests", (uri?: string, start?: number) => withFeature("quick tests", tests, (runner) => runner.saveTests(uri, start))),
+    vscode.commands.registerCommand("codeSentinel.analyzeFile", () => withFeature("analysis", analysis, (controller) => {
       const editor = vscode.window.activeTextEditor;
-      if (editor) analysis?.run(editor.document);
-    }),
+      if (editor) controller.run(editor.document);
+    })),
     vscode.commands.registerCommand("codeSentinel.showOutput", () => output.show(true)),
     vscode.commands.registerCommand("codeSentinel.setApiKey", () => setApiKey(context)),
     vscode.commands.registerCommand("codeSentinel.clearApiKey", () => clearApiKey(context)),
-    vscode.commands.registerCommand("codeSentinel.testAiConnection", () => testConnection(context, output)),
-    vscode.commands.registerCommand("codeSentinel.fixWithAi", (uri: string, diagnostic, version?: number) => applyAiFix(context.secrets, output, uri, diagnostic, version)),
+    vscode.commands.registerCommand("codeSentinel.testAiConnection", () => withFeature("AI", aiReady, () => testConnection(context, output))),
+    vscode.commands.registerCommand("codeSentinel.fixWithAi", (uri: string, diagnostic, version?: number) => withFeature("AI", aiReady, () => applyAiFix(context.secrets, output, uri, diagnostic, version))),
     vscode.commands.registerCommand("codeSentinel.fixAll", (uri?: string) => fixAllInFile(uri)),
-    vscode.commands.registerCommand("codeSentinel.fixAllWithAi", (uri?: string) => fixAllWithAi(context.secrets, output, uri)),
+    vscode.commands.registerCommand("codeSentinel.fixAllWithAi", (uri?: string) => withFeature("AI", aiReady, () => fixAllWithAi(context.secrets, output, uri))),
     vscode.commands.registerCommand("codeSentinel.showFileProblems", (uri?: string) => showFileProblems(output, uri)),
     vscode.commands.registerCommand("codeSentinel.generateJsDoc", (uri?: string, insertAt?: number) => generateJsDoc(context.secrets, uri, insertAt)),
     vscode.commands.registerCommand("codeSentinel.addJsDocToAll", (uri?: string | vscode.Uri) => addJsDocToAll(context.secrets, uri)),
     vscode.commands.registerCommand("codeSentinel.hover.showAi", (argument: unknown) => {
-      const anchor = readAnchor(argument);
-      if (!anchor) return;
-      return hoverProvider?.showAi(anchor);
+      return withFeature("hover", hoverProvider, (provider) => {
+        const anchor = readAnchor(argument);
+        if (anchor) return withFeature("AI", aiReady, () => provider.showAi(anchor));
+        return undefined;
+      });
     }),
-    vscode.commands.registerCommand("codeSentinel.explainError", (uri?: string, problem?: unknown) => hoverProvider?.explainError(uri, problem)),
-    vscode.commands.registerCommand("codeSentinel.formatDocument", () => formatting?.formatActiveEditor()),
+    vscode.commands.registerCommand("codeSentinel.explainError", (uri?: string, problem?: unknown) =>
+      withFeature("hover", hoverProvider, (provider) =>
+        withFeature("AI", aiReady, () => provider.explainError(uri, problem)))),
+    vscode.commands.registerCommand("codeSentinel.formatDocument", () =>
+      withFeature("formatting", formatting, (controller) => controller.formatActiveEditor())),
   );
 
   const health = new HealthModel();
@@ -60,6 +66,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const { registerFreeTierNotices } = await import("./ai/notify");
     registerFreeTierNotices();
     await bindInstallStore(context.globalState);
+    aiReady = true;
   });
   await initializeFeature(output, "file status", async () => {
     const { FileActionsController } = await import("./ui/fileActions");
@@ -71,7 +78,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const diagnostics = vscode.languages.createDiagnosticCollection("codeSentinel");
     subscriptions.push(diagnostics);
     const controller = new AnalysisController(diagnostics, health, output);
-    analysis = controller;
     subscriptions.push(controller);
 
     const syncActive = (editor: vscode.TextEditor | undefined): void => {
@@ -108,19 +114,24 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     );
     for (const document of vscode.workspace.textDocuments) controller.schedule(document);
     syncActive(vscode.window.activeTextEditor);
+    analysis = controller;
   });
   await initializeFeature(output, "quick tests", async () => {
     const { TestCodeLensProvider } = await import("./ui/providers");
     const { TestRunner } = await import("./ui/testRunner");
     lenses = new TestCodeLensProvider();
     subscriptions.push(lenses);
-    tests = new TestRunner(context, output, health, lenses);
-    subscriptions.push(tests, vscode.languages.registerCodeLensProvider(SUPPORTED_SELECTOR, lenses));
+    const runner = new TestRunner(context, output, health, lenses);
+    subscriptions.push(runner);
+    subscriptions.push(vscode.languages.registerCodeLensProvider(SUPPORTED_SELECTOR, lenses));
+    tests = runner;
   });
   await initializeFeature(output, "hover", async () => {
     const { SentinelHoverProvider } = await import("./ui/providers");
-    hoverProvider = new SentinelHoverProvider(context.secrets, output);
-    subscriptions.push(hoverProvider, vscode.languages.registerHoverProvider(SUPPORTED_SELECTOR, hoverProvider));
+    const provider = new SentinelHoverProvider(context.secrets, output);
+    subscriptions.push(provider);
+    subscriptions.push(vscode.languages.registerHoverProvider(SUPPORTED_SELECTOR, provider));
+    hoverProvider = provider;
   });
   await initializeFeature(output, "quick fixes", () => {
     const fixAllLenses = new FixAllCodeLensProvider();
@@ -150,6 +161,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     formatting = new FormatController(output, context.extensionPath);
     subscriptions.push(formatting);
   });
+}
+
+function withFeature<T, R>(label: string, feature: T | undefined, run: (feature: T) => R): R | undefined {
+  if (feature !== undefined) return run(feature);
+  void vscode.window.showErrorMessage(`Code Sentinel couldn't start ${label}. See Output.`);
+  return undefined;
 }
 
 async function initializeFeature(output: vscode.OutputChannel, label: string, initialize: () => void | Promise<void>): Promise<void> {

@@ -2,7 +2,7 @@
   "name": "code-sentinel",
   "displayName": "Code Sentinel",
   "description": "Live JavaScript, TypeScript, and Python checks, with ESLint, Ruff, Prettier formatting, docs on hover, and quick sandboxed tests.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": "varundevgan",
   "license": "MIT",
   "repository": {

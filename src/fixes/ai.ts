@@ -4,7 +4,7 @@ import { usesFreeTier } from "../ai/route";
 import type { AiSettings } from "../testgen/ai";
 import { errorMessage } from "../util";
 import { applyEdits, type FixDiagnostic, type SourceEdit } from "./edits";
-import { introducesSyntaxErrors, removesFunction } from "./preserveFunctions";
+import { introducesSyntaxErrors, removesFunction, spansFunction } from "./preserveFunctions";
 
 const SYSTEM_PROMPT = `You fix one diagnostic in a source file.
 Return JSON only: {"start":0,"end":0,"replacement":"new text"}
@@ -27,11 +27,21 @@ export async function requestAiFix(input: {
     throw new Error("Complexity warnings need a manual refactor. Use Explain this error for guidance.");
   }
   const validate = (edit: SourceEdit): SourceEdit => {
-    const original = input.source.slice(edit.start, edit.end);
-    if (original.trim().length >= 80 && edit.newText.trim().length < original.trim().length / 2) {
-      throw new Error("AI fix rejected because the replacement was much shorter than the code it would replace.");
-    }
     const fileName = input.fileName ?? "file.js";
+    const originalLength = input.source.slice(edit.start, edit.end).trim().length;
+    const replacementLength = edit.newText.trim().length;
+    if (replacementLength === 0) {
+      const { start, length } = input.diagnostic;
+      if (edit.start === edit.end || edit.start < start || edit.end > start + length) {
+        throw new Error("AI fix rejected because an empty replacement must delete code within the diagnostic range.");
+      }
+      if (spansFunction(input.source, fileName, edit.start, edit.end)) {
+        throw new Error("AI fix rejected because an empty replacement would delete an entire function.");
+      }
+    } else if (originalLength >= 80 && replacementLength < originalLength / 2
+      && spansFunction(input.source, fileName, edit.start, edit.end)) {
+      throw new Error("AI fix rejected because the replacement was much shorter than the function it would replace.");
+    }
     const updated = applyEdits(input.source, [edit]);
     if (removesFunction(input.source, updated, fileName)) {
       throw new Error("AI fix rejected because it would remove or rename an existing function.");
@@ -108,7 +118,6 @@ export function parseAiFix(text: string, sourceLength: number, secret?: string):
   if (record.start < 0 || record.end < record.start || record.end > sourceLength) {
     throw new Error("AI fix offsets are outside the file.");
   }
-  if (!record.replacement.trim()) throw new Error("AI fix rejected because it would replace code with empty text.");
   if (record.replacement.length > 8_000) throw new Error("AI fix replacement is too long.");
   if (secret && record.replacement.includes(secret)) throw new Error("AI fix included the API key.");
   return { start: record.start, end: record.end, newText: record.replacement };

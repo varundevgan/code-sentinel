@@ -1,4 +1,10 @@
-// Run with VS Code's --extensionTestsPath and a disposable profile with no API key.
+// From the repo root, build the VSIX and run this test in a disposable VS Code profile.
+// npm run package
+// profile=$(mktemp -d)
+// code --user-data-dir "$profile" --extensions-dir "$profile/extensions" --install-extension code-sentinel-0.2.1.vsix
+// mkdir "$profile/driver"
+// printf '%s\n' '{"name":"regression-driver","version":"0.0.0","publisher":"local","engines":{"vscode":"^1.85.0"}}' > "$profile/driver/package.json"
+// code --user-data-dir "$profile" --extensions-dir "$profile/extensions" --extensionDevelopmentPath="$profile/driver" --extensionTestsPath="$PWD/test/host/regressions.cjs"
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const http = require("node:http");

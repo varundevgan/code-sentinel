@@ -3,13 +3,13 @@ import { collectPythonFunctions } from "../python/scan";
 
 /** A one-click edit must preserve the functions already present in the file. */
 export function removesFunction(source: string, updated: string, fileName: string): boolean {
-  const original = functionNames(source, fileName);
+  const original = functions(source, fileName);
   if (original.length === 0) return false;
   const remaining = new Map<string, number>();
-  for (const name of functionNames(updated, fileName)) {
+  for (const { name } of functions(updated, fileName)) {
     remaining.set(name, (remaining.get(name) ?? 0) + 1);
   }
-  for (const name of original) {
+  for (const { name } of original) {
     const count = remaining.get(name) ?? 0;
     if (count === 0) return true;
     remaining.set(name, count - 1);
@@ -28,23 +28,33 @@ export function introducesSyntaxErrors(source: string, updated: string, fileName
   return count(updated) > count(source);
 }
 
-function functionNames(source: string, fileName: string): string[] {
-  if (/\.pyw?$/i.test(fileName)) return collectPythonFunctions(source).map((fn) => fn.name);
+export function spansFunction(source: string, fileName: string, start: number, end: number): boolean {
+  return functions(source, fileName).some((fn) => start <= fn.start && fn.end <= end);
+}
+
+interface FunctionSpan {
+  name: string;
+  start: number;
+  end: number;
+}
+
+function functions(source: string, fileName: string): FunctionSpan[] {
+  if (/\.pyw?$/i.test(fileName)) return collectPythonFunctions(source);
 
   const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true);
-  const names: string[] = [];
+  const spans: FunctionSpan[] = [];
   const visit = (node: ts.Node, scope: string): void => {
     if (ts.isFunctionLike(node) && "body" in node && node.body) {
       const parent = node.parent;
       const binding = ts.isVariableDeclaration(parent) || ts.isPropertyAssignment(parent) ? parent.name : undefined;
       const name = (binding ?? node.name)?.getText(file) ?? "<anonymous>";
       scope = `${scope}/${name}`;
-      names.push(scope);
+      spans.push({ name: scope, start: node.getStart(file), end: node.getEnd() });
     } else if (ts.isClassLike(node) && node.name) {
       scope = `${scope}/${node.name.text}`;
     }
     ts.forEachChild(node, (child) => visit(child, scope));
   };
   visit(file, "");
-  return names;
+  return spans;
 }

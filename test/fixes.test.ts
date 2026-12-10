@@ -140,13 +140,34 @@ describe("fixes for a shadowed token in a long function", () => {
     assert.equal(requests, 0);
   });
 
+  it("allows local deletions and shorter expressions but never deletion of a whole function", async () => {
+    const source = `export const fn = () => { debugger; return ${"true && ".repeat(16)}true; };`;
+    const request = (start: number, end: number, replacement: string, diagnosticStart = start, length = end - start) =>
+      requestAiFix({
+        source, fileName, settings,
+        diagnostic: { code: "test-rule", message: "Simplify the expression.", start: diagnosticStart, length },
+        fetchImpl: async () => Response.json({
+          choices: [{ message: { content: JSON.stringify({ start, end, replacement }) } }],
+        }),
+      });
+
+    const statement = source.indexOf("debugger;");
+    const deleted = await request(statement, statement + "debugger;".length, "");
+    assert.doesNotMatch(applyEdits(source, [deleted]), /debugger/);
+    await assert.rejects(request(statement, statement, ""), /within the diagnostic range/);
+    await assert.rejects(request(statement - 1, statement + 9, "", statement, 9), /within the diagnostic range/);
+    const expression = await request(source.indexOf("true"), source.lastIndexOf("; }"), "true");
+    assert.match(applyEdits(source, [expression]), /return true;/);
+    await assert.rejects(request(0, source.length, ""), /delete an entire function/);
+  });
+
   it("rejects empty, shortened, truncated, and function-removing AI edits", async () => {
     const diagnostic = diagnostics.find((item) => item.code === "TS2448")!;
     const request = (start: number, end: number, replacement: string, finish_reason = "stop") =>
       requestAiFix({ source, fileName, diagnostic, settings, fetchImpl: async () => Response.json({
         choices: [{ finish_reason, message: { content: JSON.stringify({ start, end, replacement }) } }],
       }) });
-    await assert.rejects(request(start, source.length, " "), /empty text/);
+    await assert.rejects(request(start, source.length, " "), /within the diagnostic range/);
     await assert.rejects(request(start, source.length, "export const registerUser = async () => {};"), /much shorter/);
     await assert.rejects(request(diagnostic.start, diagnostic.start + diagnostic.length, "other", "length"), /truncated/);
     await assert.rejects(request(source.indexOf("registerUser"), source.indexOf("registerUser") + "registerUser".length, "other"), /remove or rename/);

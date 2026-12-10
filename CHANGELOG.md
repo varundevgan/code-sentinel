@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- Fixed **Add JSDoc to All Functions** going missing after install. Packaging now always builds the extension before creating the VSIX.
+- Prevented AI and lint quick fixes from deleting whole functions. AI can still remove code within the highlighted diagnostic when the edit preserves the function.
+
 ## 0.2.0
 
 - **Code Sentinel: Add JSDoc to All Functions** writes a JSDoc comment for every undocumented function in the open file. The book icon is in the editor title bar for JavaScript, TypeScript, JSX, and TSX, and the command is in the Command Palette and the editor right-click menu. Python files get docstrings from the same command. Function declarations, arrow functions, function expressions, class methods, constructors, and exported functions are covered. Functions that already have a comment are skipped. All inserts are one edit, so one undo removes them. Descriptions come from your own API key or the free tier, and a progress notification reports each batch. If that request cannot be used, the comment is a template with `@param`, inferred types, and `@returns`. A summary reports how many were added and how many were skipped.

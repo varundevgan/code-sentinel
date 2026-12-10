@@ -20,6 +20,7 @@ it("registers every contributed command before optional activation can fail", as
     window: {
       createOutputChannel: () => output,
       createStatusBarItem: failure,
+      showErrorMessage: (message: string) => { log.push(message); },
       showInformationMessage: (message: string) => { log.push(message); },
     },
     commands: { registerCommand: (name: string, handler: () => unknown) => {
@@ -50,6 +51,21 @@ it("registers every contributed command before optional activation can fail", as
   assert.match(log.join("\n"), /Could not initialize analysis \(ESLint and Ruff\)/);
   assert.match(log.join("\n"), /Could not initialize formatting \(Prettier and Ruff\): fixture setup failed/);
   for (const command of contributed) assert.ok(handlers.has(command), command);
+  for (const [command, feature] of [
+    ["codeSentinel.generateAndRunTests", "quick tests"],
+    ["codeSentinel.runTestsAt", "quick tests"],
+    ["codeSentinel.saveTests", "quick tests"],
+    ["codeSentinel.analyzeFile", "analysis"],
+    ["codeSentinel.testAiConnection", "AI"],
+    ["codeSentinel.fixWithAi", "AI"],
+    ["codeSentinel.fixAllWithAi", "AI"],
+    ["codeSentinel.hover.showAi", "hover"],
+    ["codeSentinel.explainError", "hover"],
+    ["codeSentinel.formatDocument", "formatting"],
+  ]) {
+    await handlers.get(command!)!();
+    assert.equal(log.at(-1), `Code Sentinel couldn't start ${feature}. See Output.`);
+  }
   await handlers.get(id)!();
   assert.ok(log.includes("Open a JavaScript, TypeScript, or Python file first."));
 });
