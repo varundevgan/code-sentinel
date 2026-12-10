@@ -235,12 +235,12 @@ describe("extension fallback", { concurrency: false }, () => {
     let sent: { task?: string; input?: { code?: string; sliceStart?: number } } = {};
     const edit = await requestAiFix({
       source: "const value = 1 == 2;\n",
-      diagnostic: { code: "eqeqeq", message: "Use ===", start: 14, length: 2 },
+      diagnostic: { code: "eqeqeq", message: "Use ===", start: 16, length: 2 },
       settings: { apiKey: "", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini", free },
       fetchImpl: async (_input, init) => {
         sent = JSON.parse(String(init?.body));
         return new Response(JSON.stringify({
-          content: '{"start":14,"end":16,"replacement":"==="}',
+          content: '{"start":16,"end":18,"replacement":"==="}',
           remaining: 17,
           limit: 20,
           resetAt: "2026-12-09T00:00:00.000Z",
@@ -250,7 +250,7 @@ describe("extension fallback", { concurrency: false }, () => {
     assert.equal(sent.task, "fix");
     assert.equal(sent.input?.code, "eqeqeq");
     assert.equal(sent.input?.sliceStart, 0);
-    assert.deepEqual(edit, { start: 14, end: 16, newText: "===" });
+    assert.deepEqual(edit, { start: 16, end: 18, newText: "===" });
     resetFreeTierForTests();
   });
 });

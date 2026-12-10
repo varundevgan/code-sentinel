@@ -3,20 +3,44 @@ import { postFreeTask } from "../ai/freeClient";
 import { usesFreeTier } from "../ai/route";
 import type { AiSettings } from "../testgen/ai";
 import { errorMessage } from "../util";
-import type { FixDiagnostic, SourceEdit } from "./edits";
+import { applyEdits, type FixDiagnostic, type SourceEdit } from "./edits";
+import { introducesSyntaxErrors, removesFunction } from "./preserveFunctions";
 
 const SYSTEM_PROMPT = `You fix one diagnostic in a source file.
 Return JSON only: {"start":0,"end":0,"replacement":"new text"}
 start and end are absolute character offsets in the full file. replacement is the text that replaces source.slice(start, end).
-Change only what the diagnostic requires. Keep the rest of the file untouched.
+Change only what the diagnostic requires. Preserve existing functions and return a complete replacement.
 Do not include markdown fences.`;
+
+export function canFixWithAi(code: string): boolean {
+  return !/^(complexity(?:-.*)?|max-(?:depth|lines(?:-per-function)?)|C901)$/.test(code);
+}
 
 export async function requestAiFix(input: {
   source: string;
+  fileName?: string;
   diagnostic: FixDiagnostic;
   settings: AiSettings;
   fetchImpl?: typeof fetch;
 }): Promise<SourceEdit> {
+  if (!canFixWithAi(input.diagnostic.code)) {
+    throw new Error("Complexity warnings need a manual refactor. Use Explain this error for guidance.");
+  }
+  const validate = (edit: SourceEdit): SourceEdit => {
+    const original = input.source.slice(edit.start, edit.end);
+    if (original.trim().length >= 80 && edit.newText.trim().length < original.trim().length / 2) {
+      throw new Error("AI fix rejected because the replacement was much shorter than the code it would replace.");
+    }
+    const fileName = input.fileName ?? "file.js";
+    const updated = applyEdits(input.source, [edit]);
+    if (removesFunction(input.source, updated, fileName)) {
+      throw new Error("AI fix rejected because it would remove or rename an existing function.");
+    }
+    if (introducesSyntaxErrors(input.source, updated, fileName)) {
+      throw new Error("AI fix rejected because it would introduce a syntax error.");
+    }
+    return edit;
+  };
   const fetchImpl = input.fetchImpl ?? fetch;
   if (usesFreeTier(input.settings) && input.settings.free) {
     const windowed = sourceWindow(input.source, input.diagnostic);
@@ -35,7 +59,7 @@ export async function requestAiFix(input: {
       fetchImpl,
       timeoutMs: 20_000,
     });
-    return parseAiFix(result.text, input.source.length);
+    return validate(parseAiFix(result.text, input.source.length));
   }
   const response = await fetchImpl(chatCompletionsUrl(input.settings.baseUrl), {
     method: "POST",
@@ -64,7 +88,9 @@ export async function requestAiFix(input: {
   } catch {
     throw new Error("AI response was not JSON.");
   }
-  return parseAiFix(messageText(payload), input.source.length, input.settings.apiKey);
+  const choice = (payload as { choices?: Array<{ finish_reason?: string }> } | null)?.choices?.[0];
+  if (choice?.finish_reason === "length") throw new Error("AI fix rejected because the provider truncated its reply.");
+  return validate(parseAiFix(messageText(payload), input.source.length, input.settings.apiKey));
 }
 
 export function parseAiFix(text: string, sourceLength: number, secret?: string): SourceEdit {
@@ -82,6 +108,7 @@ export function parseAiFix(text: string, sourceLength: number, secret?: string):
   if (record.start < 0 || record.end < record.start || record.end > sourceLength) {
     throw new Error("AI fix offsets are outside the file.");
   }
+  if (!record.replacement.trim()) throw new Error("AI fix rejected because it would replace code with empty text.");
   if (record.replacement.length > 8_000) throw new Error("AI fix replacement is too long.");
   if (secret && record.replacement.includes(secret)) throw new Error("AI fix included the API key.");
   return { start: record.start, end: record.end, newText: record.replacement };

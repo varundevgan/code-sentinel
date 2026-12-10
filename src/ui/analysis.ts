@@ -20,6 +20,7 @@ export class AnalysisController implements vscode.Disposable {
   constructor(
     private readonly collection: vscode.DiagnosticCollection,
     private readonly health: HealthModel,
+    private readonly output: Pick<vscode.OutputChannel, "appendLine">,
   ) {}
 
   schedule(document: vscode.TextDocument): void {
@@ -151,6 +152,9 @@ export class AnalysisController implements vscode.Disposable {
       ruff = [{ message: `Ruff could not lint this file: ${errorMessage(error)}`, severity: "warning", code: "ruff", start: 0, length: 1 }];
     }
     if (document.isClosed || document.version !== version || this.versions.get(key) !== generation) return;
+    for (const problem of ruff) {
+      if (problem.code === "ruff") this.output.appendLine(problem.message);
+    }
     const merged = mergeLintDiagnostics(diagnostics, ruff);
     this.publish(document, key, version, generation, merged, undefined);
     rememberFixes(key, merged);
@@ -180,6 +184,9 @@ export class AnalysisController implements vscode.Disposable {
       external = [{ message: `ESLint could not lint this file: ${errorMessage(error)}`, severity: "warning", code: "eslint", start: 0, length: 1 }];
     }
     if (document.isClosed || document.version !== version || this.versions.get(key) !== generation) return;
+    for (const problem of external) {
+      if (problem.code === "eslint") this.output.appendLine(problem.message);
+    }
     const merged = mergeLintDiagnostics(native, external);
     this.publish(document, key, version, generation, merged, undefined);
     rememberFixes(key, merged);
