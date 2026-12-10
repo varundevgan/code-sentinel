@@ -4,8 +4,9 @@ import { isFreeTierError } from "../ai/freeClient";
 import { resolveAiSettings } from "../ai/session";
 import { readConfig } from "../config";
 import { isSupportedDocument, virtualFileName } from "../documents";
-import { requestAiFix } from "../fixes/ai";
-import { quickFixesFor, type FixDiagnostic, type SourceEdit } from "../fixes/edits";
+import { canFixWithAi, requestAiFix } from "../fixes/ai";
+import { applyEdits, quickFixesFor, type FixDiagnostic, type SourceEdit } from "../fixes/edits";
+import { removesFunction } from "../fixes/preserveFunctions";
 import { lookupFixes } from "../lint/fixes";
 import { chosenSafeFix } from "../lint/safeFixes";
 import { combineSourceEdits, fixAllSummary, resolveFixAllWithLint, type FixAllResolution } from "../fixes/fixAll";
@@ -30,7 +31,7 @@ export class SentinelCodeActionProvider implements vscode.CodeActionProvider {
         const external = lookupFixes(document.uri.toString(), described);
         const fixes = [
           ...native.map((fix) => ({ ...fix, preferred: true })),
-          ...external,
+          ...external.filter((fix) => !removesFunction(source, applyEdits(source, fix.edits), fileName)),
         ];
         fixes.forEach((fix, index) => {
           const action = new vscode.CodeAction(fix.title, vscode.CodeActionKind.QuickFix);
@@ -74,13 +75,13 @@ export class SentinelCodeActionProvider implements vscode.CodeActionProvider {
     }
 
     if (wantsQuickFixes(context.only) && config.fixesAi && relevant.length > 0) {
-      const diagnostic = relevant[0];
+      const diagnostic = relevant.find((item) => canFixWithAi(codeLabel(item)));
       if (diagnostic) {
         const action = new vscode.CodeAction("Fix with AI", vscode.CodeActionKind.QuickFix);
         action.command = {
           title: "Fix with AI",
           command: "codeSentinel.fixWithAi",
-          arguments: [document.uri.toString(), describe(document, diagnostic)],
+          arguments: [document.uri.toString(), describe(document, diagnostic), document.version],
         };
         action.diagnostics = [diagnostic];
         actions.push(action);
@@ -180,7 +181,7 @@ export async function showFileProblems(output: vscode.OutputChannel, uriString?:
       run: () => fixAllInFile(document.uri.toString()),
     });
   }
-  if (config.fixesAi && problems.length > 0) {
+  if (config.fixesAi && problems.some((item) => canFixWithAi(codeLabel(item)))) {
     items.push({
       label: "$(sparkle) Fix all with AI…",
       description: "Separate from the automatic fixes. You confirm before anything changes.",
@@ -226,21 +227,26 @@ export async function fixAllWithAi(secrets: vscode.SecretStorage, output: vscode
   const settings = await resolveAiSettings(secrets);
   const document = await resolveDocument(uriString);
   if (!document) return;
-  const problems = sentinelDiagnostics(document);
-  if (problems.length === 0) {
-    void vscode.window.showInformationMessage("Code Sentinel found nothing to fix in this file.");
+  const problems = sentinelDiagnostics(document).map((diagnostic) => describe(document, diagnostic));
+  const eligible = problems.filter((diagnostic) => canFixWithAi(diagnostic.code));
+  if (eligible.length === 0) {
+    void vscode.window.showInformationMessage(problems.length > 0
+      ? "Complexity warnings need a manual refactor. Use Explain this error for guidance."
+      : "Code Sentinel found nothing to fix in this file.");
     return;
   }
-  const batch = problems.slice(0, AI_LIMIT);
+  const batch = eligible.slice(0, AI_LIMIT);
   const source = document.getText();
+  const fileName = virtualFileName(document);
+  const version = document.version;
   const collected: SourceEdit[] = [];
   const notes: string[] = [];
   await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "Code Sentinel is asking the AI" }, async () => {
-    for (const diagnostic of batch) {
-      const described = describe(document, diagnostic);
+    for (const described of batch) {
       try {
         const edit = await requestAiFix({
           source,
+          fileName,
           diagnostic: described,
           settings,
         });
@@ -257,11 +263,17 @@ export async function fixAllWithAi(secrets: vscode.SecretStorage, output: vscode
   output.show(true);
   output.appendLine("Fix all with AI preview");
   for (const note of notes) output.appendLine(note);
-  if (problems.length > batch.length) {
+  if (eligible.length > batch.length) {
     output.appendLine(`Only the first ${AI_LIMIT} problems were sent. The rest need a manual edit.`);
   }
   if (edits.length === 0) {
     void vscode.window.showInformationMessage("The AI did not return a usable edit. The output has the details.");
+    return;
+  }
+  if (removesFunction(source, applyEdits(source, edits), fileName)) {
+    const message = "Combined AI fixes were rejected because they would remove or rename an existing function.";
+    output.appendLine(message);
+    void vscode.window.showErrorMessage(message);
     return;
   }
   const choice = await vscode.window.showInformationMessage(
@@ -270,7 +282,7 @@ export async function fixAllWithAi(secrets: vscode.SecretStorage, output: vscode
     "Cancel",
   );
   if (choice !== "Apply") return;
-  if (document.getText() !== source) {
+  if (document.isClosed || document.version !== version) {
     void vscode.window.showInformationMessage("The file changed. Run Fix all with AI again.");
     return;
   }
@@ -282,7 +294,7 @@ export async function fixAllWithAi(secrets: vscode.SecretStorage, output: vscode
   void vscode.window.showInformationMessage(`Applied ${edits.length} AI edit${edits.length === 1 ? "" : "s"}. Undo to revert.`);
 }
 
-export async function applyAiFix(secrets: vscode.SecretStorage, output: vscode.OutputChannel, uriString: string, diagnostic: FixDiagnostic | undefined): Promise<void> {
+export async function applyAiFix(secrets: vscode.SecretStorage, output: vscode.OutputChannel, uriString: string, diagnostic: FixDiagnostic | undefined, expectedVersion?: number): Promise<void> {
   if (!uriString || !diagnostic) {
     void vscode.window.showInformationMessage("Put the cursor on a Code Sentinel warning and choose Fix with AI from the lightbulb.");
     return;
@@ -299,16 +311,25 @@ export async function applyAiFix(secrets: vscode.SecretStorage, output: vscode.O
     void vscode.window.showErrorMessage(`Code Sentinel could not open the file: ${errorMessage(error)}`);
     return;
   }
+  const source = document.getText();
+  const version = document.version;
+  if (expectedVersion !== undefined && version !== expectedVersion) {
+    void vscode.window.showInformationMessage("The file changed. Open the lightbulb again for an up-to-date AI fix.");
+    return;
+  }
   output.show(true);
   try {
     const edit = await requestAiFix({
-      source: document.getText(),
+      source,
+      fileName: virtualFileName(document),
       diagnostic,
       settings,
     });
-    const start = document.positionAt(edit.start);
-    const end = document.positionAt(edit.end);
-    const before = document.getText(new vscode.Range(start, end));
+    if (document.isClosed || document.version !== version) {
+      void vscode.window.showInformationMessage("The file changed while the AI was working. Run Fix with AI again.");
+      return;
+    }
+    const before = source.slice(edit.start, edit.end);
     const applied = await vscode.workspace.applyEdit(toWorkspaceEdit(document, [edit]));
     if (!applied) {
       output.appendLine("Code Sentinel could not apply the AI fix.");
@@ -323,7 +344,9 @@ export async function applyAiFix(secrets: vscode.SecretStorage, output: vscode.O
   } catch (error) {
     const message = errorMessage(error);
     output.appendLine(`AI fix failed: ${message}`);
-    if (!isFreeTierError(error)) void vscode.window.showErrorMessage(`Code Sentinel could not fix this with AI: ${message}`);
+    if (!isFreeTierError(error) || (error.status !== 429 && error.status !== 503)) {
+      void vscode.window.showErrorMessage(`Code Sentinel could not fix this with AI: ${message}`);
+    }
   }
 }
 

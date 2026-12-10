@@ -79,7 +79,8 @@ function unreachableFixes(source: string, fileName: string, diagnostic: FixDiagn
 function unusedEdit(node: ts.Node, sourceFile: ts.SourceFile): { title: string; edit: SourceEdit } | undefined {
   let current: ts.Node | undefined = node;
   while (current) {
-    if (ts.isVariableDeclaration(current) && ts.isIdentifier(current.name)) {
+    if (ts.isVariableDeclaration(current)) {
+      if (current.name !== node || !ts.isIdentifier(current.name)) return undefined;
       const list = current.parent;
       if (ts.isVariableDeclarationList(list) && ts.isVariableStatement(list.parent)) {
         if (list.declarations.length === 1) return { title: "Remove unused variable", edit: deleteNode(list.parent) };
@@ -88,6 +89,7 @@ function unusedEdit(node: ts.Node, sourceFile: ts.SourceFile): { title: string; 
       }
     }
     if (ts.isParameter(current)) {
+      if (current.name !== node) return undefined;
       const edit = removeListItem(sourceFile, current.parent.parameters, current);
       if (edit) return { title: "Remove unused parameter", edit };
     }
@@ -104,6 +106,7 @@ function unusedEdit(node: ts.Node, sourceFile: ts.SourceFile): { title: string; 
       return { title: "Remove unused import", edit: deleteNode(current.parent.parent) };
     }
     if (ts.isImportDeclaration(current)) return { title: "Remove unused import", edit: deleteNode(current) };
+    if (ts.isFunctionLike(current)) return undefined;
     current = current.parent;
   }
   return undefined;

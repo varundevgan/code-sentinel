@@ -3,6 +3,7 @@ import type { ExternalAutoFix } from "../lint/safeFixes";
 import { fixKey } from "../lint/fixes";
 import type { AnalysisDiagnostic } from "../types";
 import { applyEdits, quickFixesFor, type FixDiagnostic, type SourceEdit } from "./edits";
+import { removesFunction } from "./preserveFunctions";
 
 export interface FixAllPlan {
   /** Non-overlapping edits against the source this plan was built from. */
@@ -141,9 +142,9 @@ export function resolveFixAllWithLint(input: {
   for (const group of groups) {
     if (group.fix.edits.length === 0) continue;
     if (group.fix.edits.some((edit) => accepted.some((existing) => overlaps(existing, edit)))) continue;
-    for (const edit of group.fix.edits) {
-      if (!accepted.some((existing) => sameEdit(existing, edit))) accepted.push({ ...edit });
-    }
+    const added = group.fix.edits.filter((edit) => !accepted.some((existing) => sameEdit(existing, edit)));
+    if (removesFunction(native.preview, applyEdits(input.source, [...accepted, ...added]), input.fileName)) continue;
+    accepted.push(...added.map((edit) => ({ ...edit })));
     const key = fixKey(group.fix);
     if (externalKeys.has(key)) applied.add(key);
   }

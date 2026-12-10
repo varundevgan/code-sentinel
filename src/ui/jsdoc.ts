@@ -136,7 +136,7 @@ export async function generateJsDoc(secrets: vscode.SecretStorage, uriString?: s
 }
 
 /** Writes a comment for every function in the file that does not already have one. One undo removes them all. */
-export async function addJsDocToAll(secrets: vscode.SecretStorage, uriString?: string): Promise<void> {
+export async function addJsDocToAll(secrets: vscode.SecretStorage, uriString?: string | vscode.Uri): Promise<void> {
   if (!jsdocIsEnabled()) return;
   const document = await resolveDocument(uriString);
   if (!document) return;
@@ -251,10 +251,10 @@ function wantsQuickFix(only: vscode.CodeActionKind | undefined): boolean {
   return only.contains(vscode.CodeActionKind.QuickFix) || vscode.CodeActionKind.QuickFix.contains(only);
 }
 
-async function resolveDocument(uriString?: string): Promise<vscode.TextDocument | undefined> {
+async function resolveDocument(uriString?: string | vscode.Uri): Promise<vscode.TextDocument | undefined> {
   if (uriString) {
     try {
-      return await vscode.workspace.openTextDocument(vscode.Uri.parse(uriString));
+      return await vscode.workspace.openTextDocument(typeof uriString === "string" ? vscode.Uri.parse(uriString) : uriString);
     } catch (error) {
       void vscode.window.showErrorMessage(`Code Sentinel could not open the file: ${errorMessage(error)}`);
       return undefined;
